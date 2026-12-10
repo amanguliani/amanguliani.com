@@ -1,9 +1,31 @@
 import { useState, useMemo } from 'react';
 import './Blog.css';
 import { BLOG_POSTS } from '../blogData';
-import { Calendar, Clock, ArrowLeft, Tag, BookOpen, Quote, Lightbulb, Sparkles, Search, Share2, Check } from 'lucide-react';
+import { Calendar, Clock, ArrowLeft, Tag, BookOpen, Quote, Lightbulb, Sparkles, Search, Share2, Check, ExternalLink } from 'lucide-react';
 import { LinkedinIcon } from './Connect';
 import PaperPath from './PaperPath';
+
+const URL_SPLIT_REGEX = /(https?:\/\/[^\s)]+)/g;
+
+const renderParagraphWithLinks = (text: string) => {
+  const parts = text.split(URL_SPLIT_REGEX);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    /^https?:\/\//.test(part) ? (
+      <a
+        key={i}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="article-inline-link"
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  );
+};
 
 interface BlogProps {
   selectedPostId: string | null;
@@ -135,7 +157,7 @@ const Blog = ({ selectedPostId, onSelectPost, highlightedPaperNumber = null }: B
 
                 {section.paragraphs.map((p, pIdx) => (
                   <p key={pIdx} className="article-paragraph">
-                    {p}
+                    {renderParagraphWithLinks(p)}
                   </p>
                 ))}
 
@@ -194,6 +216,23 @@ const Blog = ({ selectedPostId, onSelectPost, highlightedPaperNumber = null }: B
                       </li>
                     ))}
                   </ul>
+                )}
+
+                {section.cta && (
+                  <div className="article-cta-box">
+                    <a
+                      href={section.cta.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="article-cta-btn"
+                    >
+                      <span>{section.cta.label}</span>
+                      <ExternalLink size={16} />
+                    </a>
+                    {section.cta.note && (
+                      <p className="article-cta-note">{section.cta.note}</p>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

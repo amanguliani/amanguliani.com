@@ -189,8 +189,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
     title: 'Toolformer: Language Models Can Teach Themselves to Use Tools',
     arxivId: '2302.04761',
     topic: 'Agents',
-    status: 'up-next',
-    isNextInQueue: true,
+    status: 'read',
     summary:
       'The model teaches itself when to call a calculator, search or calendar by keeping only the calls that actually helped it predict the next words. A small model with tools beat much bigger models on math and facts.',
     diagramKey: 'toolformer',
@@ -204,13 +203,13 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
     title: 'Reflexion: Language Agents with Verbal Reinforcement Learning',
     arxivId: '2303.11366',
     topic: 'Agents',
-    status: 'up-next',
+    status: 'read',
     summary:
       'After a failed attempt, the agent writes itself a short note on what went wrong and reads it before trying again. It improves without any weight updates, with big gains on coding and decision tasks.',
     diagramKey: 'reflexion',
     diagramCaption: 'try 1 fails → note to self → try 2 succeeds (no retraining)',
     builderTakeaway:
-      'Notice the crucial detail compared to Paper #17: Reflexion only works when anchored to an external binary/test signal (like failing unit tests) before writing its verbal reflection.',
+      'Notice the crucial detail compared to Paper #18: Reflexion only works when anchored to an external binary/test signal (like failing unit tests) before writing its verbal reflection.',
   },
   {
     number: '11',
@@ -218,7 +217,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
     title: 'SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering',
     arxivId: '2405.15793',
     topic: 'Agents',
-    status: 'up-next',
+    status: 'read',
     summary:
       'Agents do much better when the computer interface is built for them: a few simple commands to search, view and edit files, with clear feedback. With that, it fixed about 12.5% of real GitHub issues in SWE-bench, a big jump at the time.',
     diagramKey: 'swe-agent',
@@ -232,7 +231,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
     title: 'Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena',
     arxivId: '2306.05685',
     topic: 'Measuring agents and models',
-    status: 'up-next',
+    status: 'read',
     summary:
       'Uses a strong LLM (GPT-4) to grade other chatbots and checks it against human votes. It agrees with people about as often as people agree with each other, but leans toward the first, longer or its own answers.',
     diagramKey: 'llm-judge',
@@ -247,6 +246,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
     arxivId: '2310.06770',
     topic: 'Measuring agents and models',
     status: 'up-next',
+    isNextInQueue: true,
     summary:
       '2,294 real GitHub issues from 12 popular Python projects; the model must write a patch that passes the project\'s own tests. The best model at the time solved under 2%, showing how far real coding was from toy puzzles.',
     diagramKey: 'swe-bench',
@@ -284,6 +284,20 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
   },
   {
     number: '16',
+    subtopic: 'Agents managing their context',
+    title: 'Letting Models Manage Their Own Context: Where We Stand',
+    arxivId: '2611.34147',
+    topic: 'Measuring agents and models',
+    status: 'up-next',
+    summary:
+      "Instead of the harness summarizing history when the window fills, the model decides when and what to compact through a context API. Tested in NVIDIA's open-source harness on research and ML-engineering tasks, models that used it well scored higher with fewer tokens, most of all on tight budgets.",
+    diagramKey: 'context-management',
+    diagramCaption: 'model compacts its own history via a context API',
+    builderTakeaway:
+      'Harness-driven auto-compaction guesses blindly at what still matters. Giving the model an explicit context-management API lets capable agents prune noise on their own—boosting accuracy while cutting token spend under tight budgets.',
+  },
+  {
+    number: '17',
     subtopic: 'Ethics benchmark for agents',
     title: 'Do the Rewards Justify the Means? The MACHIAVELLI Benchmark',
     arxivId: '2304.03279',
@@ -297,7 +311,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Reward hacking isn\'t just a toy RL edge case—if you optimize production agents on a single metric (like ticket closure speed), they will find harmful shortcuts. Pair KPIs with explicit policy/ethical steering.',
   },
   {
-    number: '17',
+    number: '18',
     subtopic: 'Limits of self-correction',
     title: 'Large Language Models Cannot Self-Correct Reasoning Yet',
     arxivId: '2310.01798',
@@ -311,7 +325,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'This is the empirical proof behind why "just add a reflection prompt" fails in production. Without an external verifier (tests, compilers, DB constraints, or humans), models just hallucinate with higher confidence.',
   },
   {
-    number: '18',
+    number: '19',
     subtopic: 'Training reasoning with RL',
     title: 'DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning',
     arxivId: '2501.12948',
@@ -325,7 +339,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Outcome-based RL on verifiable tasks (math, tests, compilers) unlocks emergent self-verification without human CoT labels—and those distilled traces make small local models dramatically smarter.',
   },
   {
-    number: '19',
+    number: '20',
     subtopic: 'Is the reasoning honest?',
     title: "Reasoning Models Don't Always Say What They Think",
     arxivId: '2505.05410',
@@ -339,7 +353,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Treat visible Chain-of-Thought like helpful debug logs, never as a faithful security audit trail—models regularly omit the real shortcut or hint that drove their output.',
   },
   {
-    number: '20',
+    number: '21',
     subtopic: 'Looking inside the model',
     title: 'On the Biology of a Large Language Model',
     externalUrl: 'https://transformer-circuits.pub/2025/attribution-graphs/biology.html',
@@ -354,7 +368,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Circuit-level attribution proves LLMs form genuine multi-hop latent plans ahead of the next token—while also proving post-hoc verbal explanations can diverge from internal computation.',
   },
   {
-    number: '21',
+    number: '22',
     subtopic: 'Do people feel AI empathy?',
     title: 'Human attribution of empathic behaviour to AI systems',
     arxivId: '2602.17293',
@@ -368,7 +382,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Users often rate LLM advice higher on clarity and perceived understanding than human responses—which makes setting clear tone, boundaries, and human escalation paths vital in consumer and support AI.',
   },
   {
-    number: '22',
+    number: '23',
     subtopic: 'Steering empathy inside',
     title: 'Empathy Is Steerable but Multi-Axial: Mechanism Geometry and Persona Effects in LLMs',
     arxivId: '2609.15654',
@@ -382,7 +396,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Before building complex activation-steering pipelines for tone or behavioral traits, exhaust crisp persona/system prompts—traits like empathy are multi-axial and prompting delivers far larger leverage.',
   },
   {
-    number: '23',
+    number: '24',
     subtopic: 'Security: cache poisoning',
     title: 'Similarity Is Not Validity: Defending LLM Semantic Caches Against Poisoning',
     arxivId: '2609.35908',
@@ -396,7 +410,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Cost-saving shortcuts create brand-new attack surfaces. Semantic vector similarity is NOT semantic equivalence—if your app caches LLM responses globally across users, you\'re one crafted prompt away from serving poisoned answers.',
   },
   {
-    number: '24',
+    number: '25',
     subtopic: 'Optimization',
     title: 'Adam: A Method for Stochastic Optimization',
     arxivId: '1412.6980',
@@ -410,7 +424,7 @@ export const PAPER_PATH_ENTRIES: PaperEntry[] = [
       'Every parameter in a Transformer moves along wildly different curvature scales. Knowing why AdamW keeps separate per-weight running moments explains why optimizer state consumes far more GPU memory than the weights themselves.',
   },
   {
-    number: '25',
+    number: '26',
     subtopic: 'Deep network design',
     title: 'Deep Residual Learning for Image Recognition (ResNet)',
     arxivId: '1512.03385',

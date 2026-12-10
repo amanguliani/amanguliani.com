@@ -567,6 +567,45 @@ const PaperDiagram = ({ diagramKey, title }: PaperDiagramProps) => {
           </>
         );
 
+      case 'context-management':
+        return (
+          <>
+            <text x="58" y="16" textAnchor="middle" fill="#64748b" fontSize="9">
+              full context
+            </text>
+            <rect x="20" y="22" width="76" height="66" rx="7" fill="#0f172a" />
+            <rect x="28" y="30" width="60" height="8" rx="2" fill="#2563eb" />
+            <rect x="28" y="42" width="60" height="8" rx="2" fill="#334155" />
+            <rect x="28" y="54" width="60" height="8" rx="2" fill="#334155" />
+            <rect x="28" y="66" width="60" height="8" rx="2" fill="#2563eb" />
+            <rect x="28" y="76" width="44" height="6" rx="2" fill="#334155" />
+
+            <line x1="98" y1="55" x2="118" y2="55" stroke="#3b82f6" strokeWidth="2" />
+            <polygon points="114,51 121,55 114,59" fill="#3b82f6" />
+
+            <text x="160" y="28" textAnchor="middle" fill="#3b82f6" fontSize="8.5" fontWeight="600">
+              model decides
+            </text>
+            <rect x="122" y="36" width="76" height="38" rx="8" fill="#1e3a8a" stroke="#3b82f6" strokeWidth="1.5" />
+            <text x="160" y="59" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="700">
+              context API
+            </text>
+
+            <line x1="200" y1="55" x2="220" y2="55" stroke="#22c55e" strokeWidth="2" />
+            <polygon points="216,51 223,55 216,59" fill="#22c55e" />
+
+            <text x="262" y="28" textAnchor="middle" fill="#16a34a" fontSize="9" fontWeight="600">
+              compact
+            </text>
+            <rect x="224" y="36" width="76" height="38" rx="7" fill="#064e3b" stroke="#22c55e" strokeWidth="1.5" />
+            <rect x="234" y="46" width="56" height="8" rx="2" fill="#3b82f6" />
+            <rect x="234" y="58" width="56" height="8" rx="2" fill="#3b82f6" />
+            <text x="262" y="92" textAnchor="middle" fill="#64748b" fontSize="8.5">
+              fewer tokens · ↑ score
+            </text>
+          </>
+        );
+
       case 'machiavelli':
         return (
           <>

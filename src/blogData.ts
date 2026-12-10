@@ -115,9 +115,8 @@ export const BLOG_POSTS: BlogPost[] = [
         {
           heading: 'Try It Yourself',
           paragraphs: [
-            "I created a little demo for you to try it yourself on the 13 built-in dilemmas (instant replay) or throw in a real decision you're debating right now to run it live, and vote anonymously on which answer you actually liked best: 👉 https://ask-both-ways-next.vercel.app/ (Please go easy on my wallet and token budgets!)",
+            "I created a little demo below for you to try it yourself on the 13 built-in dilemmas (instant replay) or throw in a real decision you're debating right now to run it live, and vote anonymously on which answer you actually liked best (please go easy on my wallet and token budgets!).",
             "Now if you'll excuse me, I'm going outside to talk to a human. (Feel free to let me know if your go-to model actually held its ground on your question!)",
-            'Usual Disclaimer: Written in Flesh, Edited in Tokens!!',
           ],
           cta: {
             label: 'Try Ask Both Ways Live',
@@ -130,13 +129,12 @@ export const BLOG_POSTS: BlogPost[] = [
         '2026 frontier models easily pass obvious sycophancy traps (0% flip rate), but 59% of gray-zone dilemma runs still bend to subtle wording tells.',
         'Pushback pressure is even stronger: 55% of answers reversed their stance after 1–3 rounds of tailored pushback.',
         'Stripping leading phrasing—or asking the exact same situation from the opposite side in a blank session—is a simple way to stress-test AI advice before acting on it.',
-        'Try the 13 built-in dilemmas or test your own question live at ask-both-ways-next.vercel.app.',
       ],
     },
   },
   {
     id: 'llm-paper-path-going-deeper',
-    title: 'Going One Level Deeper: Hacking the Bay Area Commute with My 25-Paper LLM Path',
+    title: 'Going One Level Deeper: Hacking the Bay Area Commute with My 26-Paper LLM Path',
     date: 'November 2026',
     readTime: '4 min read + Paper Path',
     category: 'AI & ML',
@@ -168,13 +166,13 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: 'Why Torture Myself? Going One Layer Deeper',
           paragraphs: [
             'Well, as computer engineering leaders, we owe it to ourselves—and whoever relies on what we ship—to go at least one layer deeper into how these models actually work and where they break. That’s how we build a safer, less brittle AI future.',
-            'Knowing why self-attention scales quadratically stops you from blindly dumping 100k-token repos into every prompt. Reading SWE-agent (#11) proves why agent-computer interfaces matter as much as raw model IQ. Seeing empirical proof that LLMs cannot self-correct without external ground truth (#17) or always admit hints in Chain-of-Thought (#19) stops you from building blind "agent reviews agent" echo chambers. And understanding semantic cache poisoning (#23) stops a latency shortcut from becoming a security vulnerability.',
+            'Knowing why self-attention scales quadratically stops you from blindly dumping 100k-token repos into every prompt. Reading SWE-agent (#11) proves why agent-computer interfaces matter as much as raw model IQ. Seeing empirical proof that LLMs cannot self-correct without external ground truth (#18) or always admit hints in Chain-of-Thought (#20) stops you from building blind "agent reviews agent" echo chambers. And understanding semantic cache poisoning (#24) stops a latency shortcut from becoming a security vulnerability.',
           ],
         },
         {
-          heading: 'My Living 25-Paper Path (8 Read, 17 Queued)',
+          heading: 'My Living 26-Paper Path (12 Read, 14 Queued)',
           paragraphs: [
-            'For anyone wondering—I’m 8 papers into a 25-paper reading path (Toolformer next, 17 queued) and threw the living list + visuals right below. Click any paper to expand its infographic, summary, and takeaway.',
+            'For anyone wondering—I’m 12 papers into a 26-paper reading path (SWE-bench next, 14 queued) and threw the living list + visuals right below. Click any paper to expand its infographic, summary, and takeaway.',
             'Anyone else making time to go deep past the hype? If so, what’s one paper you would suggest that genuinely rewired how you build?',
             '[Usual Disclaimer: Crafted by carbon(me). Polished by TPUs(Also named carbon 🤪) ]',
           ],

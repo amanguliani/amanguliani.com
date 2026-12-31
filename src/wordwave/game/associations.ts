@@ -3,6 +3,7 @@ import {themes} from './deck.ts';
 import {decks} from './connections.ts';
 import {easyThemes} from './easy.ts';
 import {duetPool} from './duet.ts';
+import {hindiCards} from './mixed.ts';
 import {hindiKeyword} from './hindi.ts';
 
 const withCompounds=(level:keyof typeof decks)=>decks[level].map(t=>({...t,duet:duetPool.get(t.meaning)!}));
@@ -60,4 +61,22 @@ export function textHint(targets:string[],others:string[],language:string,legal:
     best={clue,count};
   }
   return best;
+}
+
+// Plain-language context for the post-game review. Only describe a narrower
+// reading when the card and clue actually came from the same theme.
+const subtopics=new Map<string,Map<string,string>>();
+for(const deck of Object.values(englishDecks))for(const theme of deck){
+  const cards=subtopics.get(theme.meaning)??new Map<string,string>();
+  for(const part of theme.readings)for(const word of part.words){
+    if(!cards.has(word))cards.set(word,part.clue);
+  }
+  subtopics.set(theme.meaning,cards);
+}
+export function clueConnection(word:string,clue:string){
+  const topic=subtopics.get(clue)?.get(word);
+  if(topic&&topic!==word&&topic!==clue)return topic;
+  const translation=hindiKeyword(word);
+  if(hindiCards.has(word)&&translation!==word&&translation!==clue)return translation;
+  return undefined;
 }

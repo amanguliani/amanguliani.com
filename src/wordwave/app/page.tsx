@@ -17,7 +17,7 @@ import {DeckArt, Mascot, Logo} from './scenery';
 import type {Language} from '../game/hindi';
 import type { View, Action } from '../game/engine';
 import {defaultPacks,PACKS,packNames,isSelection,languageFor,type Pack,type CardFormat} from '../game/packs';
-import {pictures,sceneAlt} from '../game/pictures';
+import {pictures,sceneAlt,sceneTags,pictureThemes} from '../game/pictures';
 import {levelNames,levels,isLevel,type Level} from '../game/difficulty';
 import {ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from '../game/players';
 
@@ -271,6 +271,35 @@ function Recap({r,index}:{r:View,index:number}){
     {!live&&<span className="subtle">{reasonText[r.history[index].reason]}</span>}
   </div>
 }
+function ClueReview({entry,picturesMode}:{entry:View['history'][number],picturesMode:boolean}){
+  const cards=entry.intended;
+  if(!cards?.length)return null;
+  // A translated or abstract picture clue can refer to a literal scene detail.
+  const theme=picturesMode?pictureThemes.find(t=>
+    (t.topic===entry.clue||t.hard===entry.clue)&&
+    cards.every(({word})=>t.en.includes(word)||t.hi.includes(word)||t.duet.includes(word)))?.meaning:undefined;
+  const common=picturesMode&&cards.length>1?sceneTags(cards[0].word).find(tag=>
+    cards.every(({word})=>sceneTags(word).includes(tag))):undefined;
+  const link=theme??common;
+  const hits=new Set(entry.guesses.filter(g=>g.hit).map(g=>g.word));
+  const found=cards.filter(card=>hits.has(card.word)).length;
+  const extra=[...hits].filter(word=>!cards.some(card=>card.word===word));
+  return <div className="clue-review">
+    <div className="review-heading"><b>What I meant</b><span>{found} of {cards.length} found this turn</span></div>
+    {link&&link!==entry.clue&&<p>Shared theme · <b>{pretty(link)}</b></p>}
+    {cards.map(({word,connection})=>
+      <div key={word} className="review-card">
+        {picturesMode&&<img src={pictures[word]} alt=""/>}
+        <div><b>{pretty(word)}</b>
+          {picturesMode?<small>{sceneAlt(word)}</small>:connection&&<small>{pretty(connection)}</small>}
+        </div>
+        {hits.has(word)?<span className="aqua"><Check/>Found</span>:<span>Missed</span>}
+      </div>)}
+    {entry.linked&&<p>I asked for {entry.count} to win. My clue covered {entry.linked}. The rest were extra guesses.</p>}
+    {extra.length>0&&<p>Also found this turn · {extra.map(pretty).join(', ')}</p>}
+  </div>
+}
+
 function GameLog({r,initial,close}:{r:View,initial:'clues'|'history',close:()=>void}){
   const [tab,setTab]=useState(initial);
   const clues=clueLog(r),teams=names(r);
@@ -298,6 +327,7 @@ function GameLog({r,initial,close}:{r:View,initial:'clues'|'history',close:()=>v
             {c.live?<strong>Now</strong>:<small>Turn {c.number}</small>}
           </div>
           <div className="clue-text"><b>{pretty(c.clue)}</b>{c.linked?<small>{c.count} to win · {c.linked} linked</small>:<span aria-label={c.count+(c.count===1?' card':' cards')}>{c.count}</span>}</div>
+          {r.phase==='end'&&<ClueReview entry={r.history[c.number-1]} picturesMode={r.format==='pictures'}/>}
         </li>)}
       </ol>:<p className="empty-log">The first clue will appear here as soon as it’s given.</p>}
     </div>
@@ -418,7 +448,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
       </div>}
       {end?<><h1><Trophy className="gold"/>{winningTeam==='You'?'You win!':winningTeam+' wins!'}</h1>
         {last&&<p className={'highlight '+(last.reason==='black'?'fatal':'')}>{last.reason==='black'&&<Skull size={16}/>}<TurnSummary r={r} entry={last}/></p>}
-        <NextGame r={r} busy={busy} send={send}/></>:
+        <NextGame r={r} busy={busy} send={send} review={clues}/></>:
         <><h1>{ask?'Give a clue':t.clue?<><span>{pretty(t.clue)}</span><b className={'count-pill'+(t.linked?' win-target':'')}>{t.count}{t.linked?' to win':''}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
           <p className={bonus||t.linked?'bonus':''}>{(bonus||!!t.linked)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>

@@ -21,7 +21,8 @@ type Options={
 // Consider every open card, including the rival's last point and the black
 // card. Give priority to a real finish, then to covering cards that haven't
 // already been signalled. No answer locations are part of the returned play.
-export function closingHint(o:Options):Hint|undefined{
+type FinishHint=Hint & {intended:string[]};
+export function closingHint(o:Options):FinishHint|undefined{
   const {targets,others,black,rivals,visual,language,legal,previous,preferred}=o;
   const urgent=rivals.size===1;
   function profile(word:string){
@@ -44,7 +45,7 @@ export function closingHint(o:Options):Hint|undefined{
   if(visual)for(const w of targets)for(const tag of sceneTags(w))add(tag);
   if(preferred)add(preferred.clue);
 
-  let best:Hint|undefined,high=-Infinity;
+  let best:FinishHint|undefined,high=-Infinity;
   for(const [clue,v] of options){
     if(!/^[a-z]{2,24}$/.test(clue))continue;
     const strength=(card:ReturnType<typeof profile>)=>{
@@ -79,7 +80,8 @@ export function closingHint(o:Options):Hint|undefined{
     const score=(finish?12:0)+count*2+strong+fresh*.85+confidence/count-danger*2+
       (clue===preferred?.clue ? .35:0)+(language==='hi'&&roman.has(clue) ? .25:0);
     if(score>high&&legal(clue)){
-      high=score;best={clue,count};
+      high=score;
+      best={clue,count,intended:targets.filter((_,i)=>scores[i]>=Math.max(threshold,danger+.13))};
     }
   }
   return best;

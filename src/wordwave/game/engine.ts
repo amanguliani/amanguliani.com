@@ -4,7 +4,7 @@ import {conflicts,raceBoard,type Group,type RecentDeal} from './race.ts';
 import {canonicalHindi,type Language} from './hindi.ts';
 import {rankCards,newAssociation,pictureHint,clueQuality} from './bot.ts';
 import {isLevel,type Level} from './difficulty.ts';
-import {textHint,connected} from './associations.ts';
+import {textHint,connected,clueConnection} from './associations.ts';
 import {depicts} from './pictures.ts';
 import {closingHint} from './finish.ts';
 
@@ -17,7 +17,7 @@ type Role='give'|'guess';
 type Finish='timeout'|'miss'|'bonus'|'pass'|'win'|'black'|'opponent';
 type Side=number|'black'|'neutral';
 type Guess={word:string,seat:number,hit:boolean,side:Side};
-type Play={team:number,clue:string,count:number,linked?:number,guesses:Guess[]};
+type Play={intended?:string[],team:number,clue:string,count:number,linked?:number,guesses:Guess[]};
 type Turn=Play & {id:string,plan:string[],due:number,deadline?:number,pausedMs?:number};
 type Recap=Play & {reason:Finish};
 export type Room={
@@ -132,21 +132,24 @@ function hint(r:Room,team:number){
   const other=r.board.filter(w=>!remaining.includes(w)&&!played(r,team,w));
   // Recount after every pick, including bonus guesses or gifts from the
   // opposite team. Older boards may predate new distractor associations.
-  let best:{clue:string,count:number}|undefined;
+  let best:{clue:string,count:number,intended:string[]}|undefined;
   for(const g of groupsFor(r,team)){
-    const count=g.words.filter(w=>remaining.includes(w)).length;
+    const intended=g.words.filter(w=>remaining.includes(w));
+    const count=intended.length;
     if(count>(best?.count??0)&&legal(g.clue)&&
-      (r.format==='pictures'||!other.some(w=>connected(w,g.clue))))best={clue:g.clue,count};
+      (r.format==='pictures'||!other.some(w=>connected(w,g.clue))))best={clue:g.clue,count,intended};
   }
   const recentClues=r.recent?.slice(0,-1).flatMap(d=>d.clues)??[];
   const freshGroup=r.format==='pictures'?
     pictureHint(remaining,other,r.black,legal,r.language==='hi'):
     textHint(remaining,other,r.language,legal,Math.max(0,(best?.count??1)-1),
       clueQuality(remaining,other,r.black,recentClues));
-  if(freshGroup&&(r.format!=='pictures'||freshGroup.count>(best?.count??0)))best=freshGroup;
   const rivals=new Set(targets(r,1-team).filter(w=>!played(r,1-team,w)));
   const visual=r.format==='pictures';
   const matches=visual?depicts:connected;
+  if(freshGroup&&(!visual||freshGroup.count>(best?.count??0))){
+    best={...freshGroup,intended:remaining.filter(w=>matches(w,freshGroup.clue))};
+  }
   const safe=(clue:string)=>legal(clue)&&!other.some(w=>matches(w,clue));
   // Look for a finish from either side of a close race. Keep the widest
   // original clue for a clean sweep and the opening moves of ordinary deals.
@@ -165,7 +168,7 @@ function hint(r:Room,team:number){
   // from the number actually linked so players know when to use prior clues.
   if(r.black&&rivals.size===1&&remaining.length>best.count&&
     (r.mode==='captain'||teamBot(r,team)||r.leads[team]===-1)){
-    return {clue:best.clue,count:remaining.length,linked:best.count};
+    return {...best,count:remaining.length,linked:best.count};
   }
   return best;
 }
@@ -233,8 +236,8 @@ function planGuesses(r:Room,t:Turn,now:number){
   t.due=now+(opponent?1250:950);
 }
 function finish(r:Room,t:Turn,reason:Finish,now:number,winner?:number){
-  const {team,clue,count,guesses}=t;
-  r.history.push({team,clue,count,...(t.linked?{linked:t.linked}:{}),guesses,reason});
+  const {team,clue,count,guesses,intended}=t;
+  r.history.push({team,clue,count,intended,...(t.linked?{linked:t.linked}:{}),guesses,reason});
   if(winner!==undefined){
     delete t.deadline;delete t.pausedMs;
     r.winner=winner;r.phase='end';t.plan=[];t.due=0;r.handoff=false;return;
@@ -518,6 +521,12 @@ function applyAction(r:Room,a:Action,now:number){
   reveal(r,t,seat,a.word,now);return true;
 }
 
+// A suggested clue goes to a human captain. Never send the private record
+// of what the bot would have chosen or attribute their final clue to the bot.
+function suggestion(r:Room,team:number){
+  const {clue,count}=hint(r,team);
+  return {clue,count};
+}
 export function project(r:Room,key:string,code:string,revision:number,now=Date.now()){
   const me=r.players.findIndex(p=>p.key===key);
   check(me>=0,'Your seat is no longer in this room.',403);
@@ -526,6 +535,9 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
   const shared=!!r.black,visible=shared||mine||end;
   const winner=end?(r.winner??t!.team):undefined;
   const history=r.history.map(h=>({
+    ...(end&&h.intended?{intended:h.intended.map(word=>({
+      word,connection:r.format==='pictures'?undefined:clueConnection(word,h.clue),
+    }))}:{}),
     team:h.team,points:h.guesses.filter(g=>g.hit).length,reason:h.reason,
     clue:shared||h.team===team||end?h.clue:'',count:shared||h.team===team||end?h.count:0,
     ...(h.linked&&(shared||h.team===team||end)?{linked:h.linked}:{}),
@@ -549,7 +561,7 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
     black:showKey?r.black:undefined,
     turn:t?{id:t.id,team:t.team,computer:!!t.due,deadline:t.deadline??0,pausedMs:t.pausedMs??0,
       clue:visible?t.clue:'',count:visible?t.count:0,...(visible&&t.linked?{linked:t.linked}:{}),guesses,
-      suggestion:r.mode==='bot'&&r.players.length===1&&giver&&mine&&!t.clue&&!end?hint(r,team):undefined}:null,
+      suggestion:r.mode==='bot'&&r.players.length===1&&giver&&mine&&!t.clue&&!end?suggestion(r,team):undefined}:null,
     history
   };
 }

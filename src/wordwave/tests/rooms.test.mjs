@@ -41,8 +41,8 @@ test('Six-person shared play rejects stale simultaneous guesses, unauthorized ac
   await call(1,'start',{code},400);await call(1,'leader',{code,seat:1},400);
   const v=await call(0,'start',{code}),{id}=v.turn;
   assert.equal(v.players.length,6);
-  await call(2,'clue',{code,id,clue:'oasis',count:4},400);
-  await call(0,'clue',{code,id,clue:'oasis',count:4});
+  await call(2,'clue',{code,id,clue:'solstice',count:4},400);
+  await call(0,'clue',{code,id,clue:'solstice',count:4});
   await call(0,'guess',{code,id,word:v.targets[0],step:0},400);
   for(const i of [1,2,4,5])hidden(await call(i,'sync',{code}));
   const simultaneous=await Promise.allSettled([1,2].map(i=>call(i,'guess',{code,id,word:v.targets[i],step:0})));
@@ -203,20 +203,20 @@ test('Human captains · private keys, public clues and picks, case-insensitive r
   assert.equal(red.black,white.black);assert(red.black&&red.board.includes(red.black));
   assert.deepEqual(red.opposing,white.targets);assert.deepEqual(white.opposing,red.targets);
   hidden(await call(2,'sync',{code}));
-  for(const count of [0,-1,10,1.1,null,'3'])await call(0,'clue',{code,id,count,clue:'oasis'},400);
+  for(const count of [0,-1,10,1.1,null,'3'])await call(0,'clue',{code,id,count,clue:'solstice'},400);
   for(const clue of [red.board[0],hindiKeyword(red.targets[0]),'a b','12','हिंदी'])await call(0,'clue',{code,id,count:2,clue},400);
-  await call(0,'clue',{code,id,count:4,clue:'Oasis'});
-  for(const i of [0,1,2,3])assert.equal((await call(i,'sync',{code})).turn.clue,'oasis');
+  await call(0,'clue',{code,id,count:4,clue:'Solstice'});
+  for(const i of [0,1,2,3])assert.equal((await call(i,'sync',{code})).turn.clue,'solstice');
   for(let step=0;step<5;step++)await call(1,'guess',{code,id,word:red.targets[step],step});
   let v=await call(2,'sync',{code});
-  assert.equal(v.history[0].clue,'oasis');assert.equal(v.history[0].guesses.length,5);hidden(v);
+  assert.equal(v.history[0].clue,'solstice');assert.equal(v.history[0].guesses.length,5);hidden(v);
   const next=v.turn.id;
-  assert.match((await call(3,'clue',{code,id:next,clue:' OASIS ',count:2},400)).error,/already/);
+  assert.match((await call(3,'clue',{code,id:next,clue:' SOLSTICE ',count:2},400)).error,/already/);
   await call(3,'clue',{code,id:next,clue:'siesta',count:9},400);
   await call(3,'clue',{code,id:next,clue:'siesta',count:8});
   await call(2,'pass',{code,id:next,step:0});
   const last=(await call(0,'sync',{code})).turn.id;
-  await call(0,'clue',{code,id:last,clue:'oasis',count:2},400);
+  await call(0,'clue',{code,id:last,clue:'solstice',count:2},400);
   await call(0,'clue',{code,id:last,clue:'siesta',count:2},400);
   await call(0,'clue',{code,id:last,clue:'aurora',count:5},400);
   await call(0,'clue',{code,id:last,clue:'aurora',count:4});
@@ -225,7 +225,7 @@ test('Human captains · private keys, public clues and picks, case-insensitive r
   tosses=[1];v=await call(0,'restart',{code,id:last});
   assert.equal(v.turn.team,1);assert.deepEqual(v.goals,[8,9]);assert.deepEqual(v.leads,[1,2]);
   assert.equal(v.history.length,0);hidden(v);
-  await call(2,'clue',{code,id:v.turn.id,count:9,clue:'oasis'});
+  await call(2,'clue',{code,id:v.turn.id,count:9,clue:'solstice'});
 });
 test('Roman spelling variants are also blocked when a team passes without a guess',()=>{
   const r=teams(4,'duo');
@@ -267,7 +267,7 @@ test('One-device 2 vs 2 hides the key and keeps clues public during handoffs',as
     assert(v.handoff&&v.local&&v.giver&&v.team===team);hidden(v);
     v=await move('ready');const answers=v.targets;
     assert(v.giver&&answers.length===9-team&&v.black);
-    const captainId=v.turn.id,clue=team?'aurora':'oasis';
+    const captainId=v.turn.id,clue=team?'aurora':'solstice';
     v=await move('clue',{clue,count:2});
     assert.notEqual(v.turn.id,captainId);
     assert(v.handoff&&v.turn.clue===clue&&!v.giver);hidden(v);
@@ -473,7 +473,7 @@ test('Easy saves, syncs, and survives rematches. Hard still allows a nine-card h
   assert.equal((await call(1,'sync',{code})).level,'sharp');
   for(const level of levels){
     const r=teams(4,'duo',level);
-    actAs(r,0,'clue',{clue:'apricot',count:9});
+    actAs(r,0,'clue',{clue:'aphelion',count:9});
     assert.equal(r.turn.count,9);
     actAs(r,1,'guess',{word:r.black});
     actAs(r,0,'restart');
@@ -898,6 +898,7 @@ test('Look for a real connection first, across groups. Reject a link to the blac
   actAs(r,1,'pass');
   assert.equal(r.turn.count,2);assert.equal(r.turn.linked,undefined);
   assert.equal(r.turn.clue,'selfie');
+  assert.deepEqual(r.turn.intended,['mirror','camera']);
   for(const danger of ['black','opponent','repeat']){
     const x=lateGame(['mirror','camera'],[danger==='opponent'?'phone':'river'],danger==='black'?'phone':'tent');
     if(danger==='repeat')x.turn.clue='selfie';
@@ -915,6 +916,7 @@ test('A win attempt labels its actual links, grants a legal finish, and never ex
   for(const word of words(r.groups))actAs(r,0,'guess',{word});
   assert.equal(r.phase,'end');assert.equal(r.winner,0);
   assert.equal(view(r).history.at(-1).linked,v.turn.linked);
+  assert.equal(view(r).history.at(-1).intended.length,v.turn.linked);
   assert.equal(clueLog(view(r))[0].linked,v.turn.linked);
   for(const word of ['tent','shoe','river']){
     const x=lateGame(['guitar','sword','onion','scarf']);
@@ -936,6 +938,9 @@ test('With one rival card left either AI captain can finish in a single turn acr
     actAs(r,1-team,'pass');
     const t=r.turn;
     assert.equal(t.team,team);assert.equal(t.count,n);assert.notEqual(used,t.clue);
+    assert.equal(t.intended.length,t.linked??t.count);
+    assert(t.intended.every(w=>own.slice(0,n).includes(w)));
+    assert(!JSON.stringify(view(r,team)).includes('"intended"'));
     assert(!r.board.some(w=>conflicts(w,t.clue,r.language!=='en')));
     const match=format==='text'?connected:depicts;
     assert(!match(r.black,t.clue));assert(!match(rival[0],t.clue));
@@ -1097,4 +1102,50 @@ test('AI can narrow a shared theme and discard readings that also match a hazard
   assert(!connected('sunflower',best.clue));
   assert.equal(textHint(targets,['walnut'],'en',()=>true,2),undefined);
   for(const clue of ['robbery','river','finance'])assert(connected('bank',clue));
+});
+
+test('Only finished games reveal what each AI captain meant, including cards nobody picked',()=>{
+  for(const format of ['text','pictures']){
+    const r=createRoom({action:'create',key:keys[0],name:'Host',mode:'captain',format,packs:['en']},0);
+    actAs(r,1,'join',{name:'Guest'});
+    for(let i=0;i<2;i++)actAs(r,i,'team',{team:i});
+    actAs(r,0,'start');
+    const intended=[...r.turn.intended],match=format==='text'?connected:depicts;
+    assert.equal(intended.length,r.turn.count);
+    assert.deepEqual([...intended].sort(),r.board.filter(w=>match(w,r.turn.clue)).sort());
+    actAs(r,0,'guess',{word:intended[0]});
+    actAs(r,0,'pass');
+    const blue=[...r.turn.intended];
+    for(const player of [0,1])assert(!JSON.stringify(view(r,player)).includes('"intended"'));
+    actAs(r,1,'guess',{word:r.black});
+    for(const player of [0,1]){
+      const recap=view(r,player).history;
+      assert.deepEqual(recap[0].intended.map(c=>c.word),intended);
+      assert.equal(recap[0].guesses.length,1);
+      assert.deepEqual(recap[1].intended.map(c=>c.word),blue);
+      assert(!recap[1].intended.some(c=>c.word===r.black));
+    }
+    actAs(r,0,'restart');
+    assert.deepEqual(view(r).history,[]);
+    assert(!JSON.stringify(view(r)).includes('"intended"'));
+  }
+});
+test('Practice suggestions and human clues never claim AI targets',()=>{
+  const practice=solo('give');
+  assert(!JSON.stringify(view(practice)).includes('"intended"'));
+  const r=teams(4,'duo');
+  actAs(r,0,'clue',{clue:'telescopebeam',count:2});
+  actAs(r,1,'guess',{word:r.black});
+  assert.equal(view(r,1).history[0].intended,undefined);
+});
+test('Passing repeatedly preserves single-use AI clue associations through fallback turns',()=>{
+  const r=teams();
+  for(let i=0;i<18;i++){
+    const t=r.turn,own=words(t.team?r.whiteGroups:r.groups);
+    assert.equal(t.intended.length,t.linked??t.count);
+    assert(t.intended.every(w=>own.includes(w)));
+    actAs(r,t.team,'pass');
+  }
+  actAs(r,r.turn.team,'guess',{word:r.black});
+  assert(view(r).history.every(t=>t.intended.length===(t.linked??t.count)));
 });

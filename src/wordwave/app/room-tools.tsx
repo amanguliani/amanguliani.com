@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound} from 'lucide-react';
+import {Lightbulb,ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound} from 'lucide-react';
 import {timers,chatLength,type Channel} from '../game/social';
 import type {View,Action} from '../game/engine';
 
@@ -38,11 +38,13 @@ export function TurnClock({r}:{r:View}){
 }
 
 type SendMove=(m:Omit<Action,'key'>)=>Promise<void>;
-export function NextGame({r,busy,send}:{r:View,busy:boolean,send:SendMove}){
+export function NextGame({r,busy,send,review}:{r:View,busy:boolean,send:SendMove,review:()=>void}){
   const host=r.me===r.owner,ready=r.players[r.me].readyNext;
   const guests=r.players.filter((_,i)=>i!==r.owner);
   const count=guests.filter(p=>p.readyNext).length;
   return <div className="next-game">
+    {r.history.some(turn=>turn.intended?.length)&&
+      <button className="smallbtn" aria-haspopup="dialog" onClick={review}><Lightbulb/>Review AI clues</button>}
     {host?<button className="button primary" disabled={busy} onClick={()=>send({action:'restart'})}>
       <Play size={16} fill="currentColor"/>Start next game
     </button>:<button className="smallbtn" disabled={busy} aria-pressed={ready}

@@ -157,18 +157,21 @@ export function newAssociation(targets:string[],others:string[],black:string|und
   for(const row of themes)connect(row);
   for(const row of links)connect([row.meaning,...row.en,...duetPool.get(row.meaning)??[],...(mixed?row.hi:[])]);
   if(mixed)for(const t of mixedThemes)connect([t.meaning,...t.en,...t.hi]);
-  let best=-Infinity,clue='',count=1;
+  let best=-Infinity,clue='',intended:string[]=[];
   for(const {word,v} of vectors){
     const near=linked.get(word);
-    const values=own.map((a,i)=>similarity(a,v)+(near?.has(i) ? .19 : 0)).sort((a,b)=>b-a);
+    const scores=own.map((a,i)=>similarity(a,v)+(near?.has(i) ? .19 : 0));
+    const values=[...scores].sort((a,b)=>b-a);
     const risk=Math.max(.1,...rest.map(a=>similarity(a,v)),1.4*similarity(danger,v));
     const score=values[0]-.68*risk+.18*Math.max(0,(values[1]??0)-risk);
     if(score>best&&legal(word)){
       clue=word;best=score;
-      count=Math.max(1,values.filter(x=>x>Math.max(.54,risk+.18,values[0]-.12)).length);
+      const cutoff=Math.max(.54,risk+.18,values[0]-.12);
+      intended=targets.filter((_,i)=>scores[i]>cutoff);
+      if(!intended.length)intended=[targets[scores.indexOf(values[0])]];
     }
   }
-  return {clue,count};
+  return {clue,count:intended.length,intended};
 }
 
 // Compare equally broad clues by their weakest intended link and strongest

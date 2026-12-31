@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound,X} from 'lucide-react';
+import {ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound} from 'lucide-react';
 import {timers,chatLength,type Channel} from '../game/social';
 import type {View,Action} from '../game/engine';
 
@@ -56,12 +56,12 @@ export function NextGame({r,busy,send}:{r:View,busy:boolean,send:SendMove}){
 const messageTime=(at:number)=>new Date(at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 type SendChat=(channel:Channel,text:string)=>Promise<void>;
 export function Chat({r,post}:{r:View,post:SendChat}){
-  const [open,setOpen]=useState(false);
+  const [expanded,setExpanded]=useState(false);
   const [channel,setChannel]=useState<Channel>('room');
   const [drafts,setDrafts]=useState({room:'',team:'',captains:''});
   const [sending,setSending]=useState(false),[error,setError]=useState('');
   const [seen,setSeen]=useState({room:0,team:0,captains:0});
-  const dialog=useRef<HTMLDialogElement>(null),list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
+  const list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
   const follow=useRef(true),previous=useRef('');
   const teamName=r.team===0?'Red':'Blue';
   const channels:Channel[]=r.chat.access?['room',r.chat.access]:['room'];
@@ -78,28 +78,14 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     'Team chat opens when your side has at least two guessers.';
   const messages=r.chat[channel],last=messages.at(-1);
   const unread=(key:Channel)=>r.chat[key].filter(m=>!m.mine&&m.seq>seen[key]).length;
-  const total=channels.reduce((sum,key)=>sum+unread(key),0);
-
   useEffect(()=>{
-    const panel=dialog.current!;
-    if(!open){panel.close();previous.current='';return}
-    const wide=window.matchMedia('(min-width: 1140px)');
-    const show=()=>{
-      panel.close();
-      if(wide.matches)panel.show();else panel.showModal();
-    };
-    show();wide.addEventListener('change',show);
-    return ()=>{wide.removeEventListener('change',show);panel.close()};
-  },[open]);
-  useEffect(()=>{
-    if(!open)return;
     if(last)setSeen(old=>({...old,[channel]:last.seq}));
     if(list.current&&(follow.current||last?.mine||previous.current!==channel)){
       list.current.scrollTop=list.current.scrollHeight;
       follow.current=true;
     }
     previous.current=channel;
-  },[open,channel,last?.seq,last?.mine]);
+  },[expanded,channel,last?.seq,last?.mine]);
   async function submit(event:FormEvent){
     event.preventDefault();
     const message=drafts[channel].trim();
@@ -112,22 +98,20 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     }catch(e){setError(e instanceof Error?e.message:'Message could not be sent.')}
     finally{setSending(false)}
   }
-  const close=()=>setOpen(false);
+
   const badge=(n:number)=>n>0?<b className="unread">{n>99?'99+':n}</b>:null;
-  return <>
-    <button type="button" className="utility chat-button" aria-label={total?'Chat, '+total+' unread':'Chat'}
-      aria-expanded={open} aria-controls="chat-panel" title="Chat" onClick={()=>setOpen(!open)}>
-      <MessageCircle/><span>Chat</span>{badge(total)}
-    </button>
-    <dialog ref={dialog} id="chat-panel" className="chat-panel" aria-label="Chat"
-      onClick={e=>{if(e.currentTarget===e.target)close()}} onCancel={e=>{e.preventDefault();close()}}
-      onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();close()}}}>
+  return <aside className={'chat-panel'+(expanded?' expanded':'')} aria-label="Chat">
       <div className={'chat-inner '+(channel==='team'?(r.team===0?'red-team':'blue-team'):channel==='captains'?'captain-chat':'public-chat')}>
         <div className="chat-heading">
           <h2>Chat</h2>
-          {open&&r.phase==='round'&&<><span className="chat-team">{r.turn?.team===0?'Red':'Blue'} turn</span><TurnClock r={r}/></>}
-          <button className="icon" aria-label="Close chat" onClick={close}><X/></button>
+          {r.phase==='round'&&<><span className="chat-team">{r.turn?.team===0?'Red':'Blue'} turn</span><TurnClock r={r}/></>}
+
         </div>
+        <button className="chat-toggle" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+          <MessageCircle/> {expanded?'Minimize chat':labels[channel]}
+          <span>{!expanded&&last?(last.mine?'You':last.name)+': '+last.text:''}</span>
+          {badge(channels.reduce((sum,key)=>sum+(channel===key?0:unread(key)),0))}<ChevronDown/>
+        </button>
         <div className="segments chat-tabs" role="group" aria-label="Chat channels">
           {channels.map(key=>
             <button key={key} type="button" aria-pressed={key===channel}
@@ -160,8 +144,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
           <button aria-label="Send message" disabled={sending||!drafts[channel].trim()}><Send/></button>
         </form>
       </div>
-    </dialog>
-  </>;
+  </aside>;
 }
 
 export function pickedBy(r:View,seat:number,team:number){

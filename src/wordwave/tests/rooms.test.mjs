@@ -963,3 +963,40 @@ test('Neither color starts three boards in a row, even across a trip to the lobb
     }
   }
 });
+
+test('Private transfer is single use, preserves the live seat and revokes the old key',async()=>{
+  const {code}=await call(0,'create',{mode:'captain',capacity:2,timer:0});
+  await call(1,'join',{code});
+  for(const team of [0,1])await call(team,'team',{team,code});
+  const v=await call(0,'start',{code});
+  await call(0,'chat',{code,channel:'room',message:'hello'});
+  const {transfer:{token}}=await call(0,'transfer',{code});
+  assert.equal(token.length,10);
+  assert(!JSON.stringify(await call(1,'sync',{code})).includes(token));
+  await call(1,'redeem',{code,token},400);
+  await call(2,'redeem',{code,token:'wrong'},400);
+  const results=await Promise.all([2,3].map(i=>POST(new Request('https://test.invalid/api/game',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({key:keys[i],action:'redeem',code,token})
+  }))));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+  const moved=await results.find(r=>r.ok).json();
+  assert.equal(moved.me,v.me);
+  assert.equal(moved.team,v.team);
+  assert.equal(moved.me,moved.owner);
+  assert.equal(moved.turn.id,v.turn.id);
+  assert.deepEqual(moved.board,v.board);
+  assert(moved.chat.room[0].mine);
+  assert(!moved.transfer);
+  await call(0,'sync',{code},403);
+  await call(4,'redeem',{code,token},400);
+});
+test('Expired and cancelled transfer codes do not replace a player',()=>{
+  const r=solo('give');
+  actAs(r,0,'transfer');
+  const {token,expires}=view(r).transfer;
+  assert.throws(()=>actAs(r,1,'redeem',{token},expires),/expired/);
+  actAs(r,0,'cancelTransfer');
+  assert.throws(()=>actAs(r,1,'redeem',{token}),/expired/);
+  assert.equal(view(r).me,0);
+});

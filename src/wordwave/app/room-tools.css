@@ -43,13 +43,7 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
 .next-game .button,.next-game .smallbtn{width:auto;font-size:1rem;font-weight:900;padding:0 18px;height:43px;border-radius:12px;box-shadow:none}
 .next-game .button.primary,.next-game .smallbtn[aria-pressed=true]{background:var(--mint);color:white;border:0;box-shadow:0 2px #015448}
 .next-game span{font-size:.9rem;color:var(--gray);overflow-wrap:anywhere}
-.game .chat-button{color:#006f62;position:relative;border-color:#a7d7cd;background:#effaf6;padding-inline:15px}
-.chat-button[aria-expanded=true]{color:white;background:#087366;border-color:#087366}
-.chat-button svg{display:inline-block}
 .unread{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 5px;color:white;background:#ba2243;font-size:.77rem;border-radius:13px;line-height:1;font-variant-numeric:tabular-nums}
-.chat-button .unread{position:absolute;top:-6px;right:-5px;border:1.5px solid white}
-dialog.chat-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(450px,100%);max-width:100%;height:min(595px,80dvh);max-height:100dvh;overflow:hidden;box-shadow:0 10px 50px #14344432;border-radius:22px 22px 0 0;background:white;text-align:left}
-.chat-panel::backdrop{background:#12253655;backdrop-filter:blur(2px)}
 .chat-inner{display:flex;flex-direction:column;height:100%;padding:17px 17px max(14px,env(safe-area-inset-bottom));gap:10px}
 .public-chat{--accent:var(--mint)}
 .captain-chat{--accent:#754919}
@@ -61,8 +55,6 @@ dialog.chat-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(450px,10
 .chat-heading{display:flex;align-items:center;gap:7px}
 .game .chat-heading h2{font-size:1.36rem;letter-spacing:-.035em;padding:0;margin-right:auto}
 .chat-team{font-size:.84rem;color:var(--gray)}
-.chat-panel .icon{height:35px;width:35px;box-shadow:none}
-.chat-panel .icon svg{width:19px}
 .chat-tabs{flex-shrink:0}
 .chat-tabs button{gap:6px;min-height:38px}
 .chat-tabs svg{width:17px;height:17px}
@@ -87,21 +79,15 @@ dialog.chat-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(450px,10
 .compose button{width:44px;height:44px;border-radius:12px;background:var(--accent);color:white}
 .compose button:disabled{background:#e6edee;color:#687b81}
 .compose button svg{width:20px}
-@media(min-width:1140px){
- body:has(.chat-panel[open]):not(:has(dialog[open]:not(.chat-panel))){overflow:auto}
- dialog.chat-panel{top:88px;bottom:20px;right:20px;left:auto;width:322px;border-radius:20px;max-height:calc(100dvh - 108px);height:min(700px,100%);margin:0;box-shadow:0 8px 28px #17364616}
- .game:has(.chat-panel[open]) .gamebody{padding-right:365px}
- .game:has(.chat-panel[open]) .brand{left:calc(50% - 160px)}
-}
 @media(min-width:761px) and (max-width:924px){
- .game:has(.chat-button) .brand{left:42%}
+ .game:has(.switch-device) .brand{left:42%}
  .room-settings .format-options svg{display:none}
 }
 @media(max-width:760px){
- .game:has(.chat-button) .brand.logo-mini{position:static;translate:none;font-size:1.23rem}
- .game .chat-button{padding:0;width:41px}
- .chat-button>span{display:none}
- .game .chat-button svg{display:block;width:19px}
+ .game:has(.switch-device) .brand.logo-mini{position:static;translate:none;font-size:1.23rem}
+ .game .switch-device{padding:0;width:41px}
+ .switch-device>span{display:none}
+ .game .switch-device svg{display:block;width:19px}
  .room-settings{grid-template-columns:repeat(6,minmax(0,1fr));gap:9px 6px}
  .room-settings .option-set:first-child{grid-column:span 4}
  .room-settings .player-count{grid-column:span 2;grid-row:1}
@@ -131,13 +117,13 @@ dialog.chat-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(450px,10
  .game .illustrated .card:has(.picker-name)>svg{width:34%;height:34%;top:40%;padding:2px}
 }
 @media(max-width:410px){
- .game:has(.chat-button) .tools{gap:4px}
- .game:has(.chat-button) .brand.logo-mini{font-size:1.08rem}
+ .game:has(.switch-device) .tools{gap:4px}
+ .game:has(.switch-device) .brand.logo-mini{font-size:1.08rem}
  .round-options .segments button{font-size:.82rem}
 }
 @media(max-width:365px){
- .game:has(.chat-button) .brand.logo-mini{font-size:0}
- .game:has(.chat-button) .brand.logo-mini svg{width:29px;height:29px}
+ .game:has(.switch-device) .brand.logo-mini{font-size:0}
+ .game:has(.switch-device) .brand.logo-mini svg{width:29px;height:29px}
  .race button.side .team>svg{display:none}
  .race button.side .team{font-size:.79rem}
  .race button.side{padding-inline:4px;gap:2px}
@@ -191,3 +177,38 @@ dialog.chat-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(450px,10
 .clue-text small{color:var(--accent);font-size:.85rem;white-space:nowrap}
 @media(max-width:375px){.clue-text:has(small){flex-wrap:wrap;gap:4px}}
 .guide a.tech-link{color:var(--mint);text-decoration:underline;text-underline-offset:3px;font-weight:800}
+
+.play-area{flex:1;display:flex;min-width:0}
+.gamebody,.compose input{min-width:0}
+.chat-panel{background:white;border:1px solid var(--edge);box-shadow:0 8px 28px #17364610;text-align:left;overflow:hidden}
+.chat-toggle{display:none}
+.game .switch-device{color:var(--mint);border-color:#a7d7cd;background:#effaf6}
+.resume-seat{margin:12px auto 0;color:var(--mint);font-size:.96rem}
+.transfer input{font-weight:900;text-align:center;letter-spacing:.05em}
+.transfer p{overflow-wrap:anywhere}
+@media(min-width:960px){
+  .chat-panel{position:sticky;top:16px;align-self:flex-start;flex:0 0 clamp(292px,25vw,360px);height:min(740px,calc(100dvh - 110px));margin:12px 20px 18px 0;border-radius:22px}
+}
+@media(max-width:959px){
+  .game:has(.chat-panel){height:100dvh;min-height:0}
+  .play-area:has(.chat-panel){min-height:0;flex-direction:column}
+  .play-area:has(.chat-panel) .gamebody{overflow:auto;justify-content:safe center;min-height:0}
+  .gamebody>*{flex-shrink:0}
+  .chat-panel{flex:none;border-radius:18px 18px 0 0;box-shadow:0 -4px 18px #1736460c}
+  .chat-inner{max-width:620px;margin:auto;padding:5px 12px max(8px,env(safe-area-inset-bottom));gap:5px}
+  .chat-heading{display:none}
+  .chat-toggle{display:flex;min-height:32px;color:var(--accent);font-size:.91rem;font-weight:900}
+  .chat-toggle span{flex:1;min-width:0;color:var(--gray);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+  .chat-panel:not(.expanded) .chat-toggle svg:last-child{rotate:180deg}
+  .chat-panel:not(.expanded) :is(.messages,.chat-tabs,.chat-audience){display:none}
+  .chat-panel.expanded{height:min(47dvh,430px)}
+  .chat-empty>svg{display:none}
+}
+@media(max-width:959px) and (max-height:580px){
+  .chat-panel.expanded{height:65dvh}
+  .chat-audience{display:none}
+}
+@media(min-width:761px) and (max-width:1024px){
+  .switch-device span{display:none}
+  .game .switch-device{width:46px;padding:0}
+}

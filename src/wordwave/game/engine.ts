@@ -10,7 +10,7 @@ import {closingHint} from './finish.ts';
 
 import {chatLength,chatLimit,defaultTimer,validTimer,type Channel,type PrivateStream,type ChatLine,type Streams} from './social.ts';
 
-type Person={key:string,name:string,seen:number,side:number,privateSince?:number,author?:string,readyNext?:boolean};
+type Person={key:string,transfer?:{token:string,expires:number},name:string,seen:number,side:number,privateSince?:number,author?:string,readyNext?:boolean};
 type Match='captain'|'bot'|'duo';
 
 type Role='give'|'guess';
@@ -27,6 +27,7 @@ export type Room={
   board:string[],black?:string,winner?:number,groups:Group[],whiteGroups?:Group[],handoff?:boolean,turn:Turn|null,history:Recap[],found:string[][],missed:string[][]
 };
 export type Action={
+  token?:string,
   timer?:number,channel?:Channel,chatEpoch?:number,message?:string,readyNext?:boolean,
   action:string,key:string,team?:number,capacity?:number,code?:string,name?:string,seat?:number,id?:string,role?:Role,step?:number,
   language?:Language,packs?:Pack[],format?:CardFormat,mode?:Match,level?:Level,clue?:string,count?:number,word?:string
@@ -369,6 +370,17 @@ function applyAction(r:Room,a:Action,now:number){
   // Existing co-op rounds can finish. Their next lobby uses AI Captain.
   if(!r.solo&&r.mode==='bot'&&r.phase==='lobby'){r.mode='captain';resetLeads(r)}
   const seat=r.players.findIndex(p=>p.key===a.key);
+  if(a.action==='redeem'){
+    check(seat===-1,'This device already has a seat in this room.');
+    const player=r.players.find(p=>p.transfer && p.transfer.expires>now && p.transfer.token===a.token);
+    if(!player)throw new Problem('Invalid or expired transfer code. Get a new code on your original device.');
+    // Rotate the credential in place. Team membership, authorship and host rights stay intact.
+    player.key=a.key;
+    player.seen=now;
+    delete player.transfer;
+    advance(r,now);
+    return true;
+  }
   if(a.action==='join'&&seat===-1){
     check(!r.solo&&r.phase==='lobby','This game has already started.');
     check(r.players.length<(r.capacity??4),'Room full. Ask the host to increase the player count.');
@@ -383,6 +395,15 @@ function applyAction(r:Room,a:Action,now:number){
   if(ping||a.action!=='sync')r.players[seat].seen=now;
   if(away&&seat!==r.owner)r.owner=seat;
   if(a.action==='sync'||a.action==='join')return advance(r,now)||ping||away;
+  if(a.action==='transfer'||a.action==='cancelTransfer'){
+    if(a.action==='transfer'){
+      const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const token=Array.from(crypto.getRandomValues(new Uint8Array(10)),n=>alphabet[n%32]).join('');
+      r.players[seat].transfer={token,expires:now+300_000};
+    }else delete r.players[seat].transfer;
+    advance(r,now);
+    return true;
+  }
   if(a.action==='leave'){remove(r,seat);return true}
   if(a.action==='chat'){post(r,a,seat,now);advance(r,now);return true}
   if(a.action==='nextReady'){
@@ -499,6 +520,7 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
   const revealed=[...history.flatMap(h=>picks(h.guesses,h.team)),...(end||!t?[]:picks(guesses,t.team))];
   return {
     packs:r.packs??(r.language==='en'?['en' as const]:defaultPacks),format:r.format??'text',
+    transfer:(r.players[me].transfer?.expires??0)>now?r.players[me].transfer:undefined,
     chat:visibleChat(r,me),serverNow:now,timer:r.timer??0,gameNumber:r.gameNumber??(r.turn?1:0),
     revision,me,team,code,giver,capacity:r.capacity??4,local:local(r),handoff:!!r.handoff,language:r.language,owner:r.owner,level:r.level,mode:r.mode,solo:r.solo,
     lastTurn:r.handoff&&last&&(r.mode==='captain'||giver)?history.at(-1):undefined,

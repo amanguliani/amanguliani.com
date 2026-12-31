@@ -5,7 +5,7 @@ import {
   useState,useRef,useEffect,useCallback, type ReactNode,type FormEvent
 } from 'react';
 import {
-  Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
+  MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
   LoaderCircle, Lightbulb, History, LogIn, LogOut, Maximize, Minimize, Plus, RefreshCw,
   Send, Trophy, UserRound, UsersRound, Volume2, VolumeX, X, Zap, WifiOff
 } from 'lucide-react';
@@ -20,7 +20,7 @@ import {pictures,sceneAlt} from '../game/pictures';
 import {levelNames,levels,isLevel,type Level} from '../game/difficulty';
 import {ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from '../game/players';
 
-type Modal='clues'|'roster'|'practice'|'create'|'join'|'help'|'leave'|'lobby'|'history'|'invite'|'remove'|null;
+type Modal='transfer'|'resume'|'clues'|'roster'|'practice'|'create'|'join'|'help'|'leave'|'lobby'|'history'|'invite'|'remove'|null;
 type Move = Omit<Action,'key'>;
 type SendMove=(m:Move)=>Promise<void>;
 const names=(r:View)=>r.mode==='bot'?[r.solo?'You':'Your team','AI']:['Red','Blue'];
@@ -42,6 +42,7 @@ async function request(a:Action):Promise<View>{
     const data=await res.json() as View & {error?:string};
     if(!res.ok)throw new GameError(data.error||'Try again.',res.status);
     // Translate the server deadline to the device clock for display only.
+    if(data.transfer)data.transfer.expires+=Date.now()-data.serverNow;
     if(data.turn?.deadline){
       const received=Date.now();
       data.turn.deadline+=received-data.serverNow-Math.min(400,(received-started)/2);
@@ -466,6 +467,30 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
   </section>
 }
 
+function Transfer({room,send,busy}:{room:View,send:SendMove,busy:boolean}){
+  const [now,setNow]=useState(Date.now);
+  const [copied,setCopied]=useState(false);
+  const transfer=room.transfer;
+  useEffect(()=>{
+    const timer=setInterval(()=>setNow(Date.now()),1000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const remaining=transfer?Math.ceil((transfer.expires-now)/1000):0;
+  const code=transfer?[room.code,transfer.token.slice(0,5),transfer.token.slice(5)].join('-'):'';
+  return <div className="entry transfer">
+    <p>On the new device, open <b>amanguliani.com/wordwave</b> and choose <b>Resume from another device</b>.</p>
+    <p>Anyone with this code can take your seat. You’ll disconnect here when the new device joins. The game clock keeps running.</p>
+    {remaining>0?<><input aria-label="Private transfer code" readOnly value={code} onFocus={e=>e.target.select()}/>
+      <p>Expires in {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</p>
+      <button className="button primary" onClick={async e=>{
+        const input=e.currentTarget.parentElement?.querySelector('input');
+        try{await navigator.clipboard.writeText(code);setCopied(true)}catch{input?.select()}
+      }}>{copied?'Copied':'Copy code'}</button>
+      <button className="textbtn" disabled={busy} onClick={()=>send({action:'cancelTransfer'})}>Cancel transfer</button>
+    </>:<button className="button primary" disabled={busy} onClick={()=>{setCopied(false);void send({action:'transfer'})}}>Get private code</button>}
+  </div>
+}
+
 export default function Home(){
   const [capacity,setCapacity]=useState(4);
   const [timer,setTimer]=useState(defaultTimer),[practiceTimer,setPracticeTimer]=useState(0);
@@ -481,6 +506,7 @@ export default function Home(){
   const language=languageFor(packs);
   function choosePacks(next:Pack[]){setPacks(next);save('wordwave.packs',next.join(','))}
   function chooseFormat(next:CardFormat){setFormat(next);save('wordwave.style',next)}
+  const [pass,setPass]=useState('');
   const [r,setRoom]=useState<View|null>(null), [modal,setModal]=useState<Modal>(null), [code,setCode]=useState(''),
     [name,setName]=useState(''),[busy,setBusy]=useState(false),[sound,setSound]=useState(true),[full,setFull]=useState(false),
     [loading,setLoading]=useState(false), [error,setError]=useState(''), [notice,setNotice]=useState(''),
@@ -564,7 +590,7 @@ export default function Home(){
     }
     return ()=>document.removeEventListener('fullscreenchange',syncFull);
   },[display]);
-  const roomCode=r?.code,computer=!!r?.turn?.computer,noGuests=r?.solo||r?.local,timed=!!r?.turn?.deadline,turnId=r?.turn?.id;
+  const roomCode=r?.code,computer=!!r?.turn?.computer,noGuests=(r?.solo||r?.local)&&!r?.transfer,timed=!!r?.turn?.deadline,turnId=r?.turn?.id;
   useEffect(()=>{
     if(!roomCode||(noGuests&&!computer&&!timed))return;
     const session=channel.current;let alive=true,timer:ReturnType<typeof setTimeout>,pending=false;
@@ -596,20 +622,27 @@ export default function Home(){
     return ()=>{alive=false;clearTimeout(timer);document.removeEventListener('visibilitychange',resume)};
   },[roomCode,noGuests,computer,turnId,timed,display,exit]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3400);return()=>clearTimeout(timer)},[notice]);
-  useEffect(()=>{if(r?.phase){setError('');setModal(m=>m==='help'||(m==='history'||m==='clues')&&r.phase!=='lobby'||m==='roster'&&r.phase==='round'?m:null)}},[r?.turn?.id,r?.phase]);
+  useEffect(()=>{if(r?.phase){setError('');setModal(m=>m==='transfer'||m==='help'||(m==='history'||m==='clues')&&r.phase!=='lobby'||m==='roster'&&r.phase==='round'?m:null)}},[r?.turn?.id,r?.phase]);
   const send:SendMove=async(m)=>{
     if(lock.current)return;
     lock.current=true;setBusy(true);setError('');
-    const entering=['create','join','solo'].includes(m.action),c=m.code||'',
+    const entering=['create','join','solo','redeem'].includes(m.action),c=m.code||'',
       session=entering?{key:(c?saved(keyOf(c)):'')||crypto.randomUUID(),code:c}:channel.current;
     try{
-      const v=await request({...session,id:r?.turn?.id,...m});
+      const v=await request({...session,id:r?.turn?.id,...m}).catch(async err=>{
+        // A lost response can follow a successful single-use redemption.
+        // Keep the same key so refreshing the room can recover the seat.
+        if(m.action!=='redeem'||!(err instanceof GameError)||err.status!==0)throw err;
+        save(keyOf(c),session.key);
+        return request({...session,action:'sync'});
+      });
+      if(!entering&&session!==channel.current)return;
       if(m.action==='leave'){exit();return}
       if(entering){
         save(keyOf(v.code),session.key);if(m.action!=='solo')save('wordwave.name',v.players[v.me].name);
         channel.current={code:v.code,key:session.key};
         window.history.replaceState({},'',roomURL(v.code));
-        setCode(v.code);
+        setCode(v.code);setPass('');
       }
       if(v.owner===v.me&&m.action==='settings'){
         if(m.timer!==undefined)chooseTimer(v.timer);
@@ -617,7 +650,7 @@ export default function Home(){
         if(m.format)chooseFormat(v.format);
         if(m.level){setLevel(v.level);save('wordwave.difficulty',v.level)}
       }
-      display(v);setModal(null);
+      display(v);setModal(m.action==='transfer'?'transfer':null);
     }catch(err){
       if(err instanceof GameError&&(err.status===403||err.status===404)&&m.action==='join')save(keyOf(c),'');
       if(err instanceof GameError&&[403,404,410].includes(err.status)&&!entering){exit();setNotice(err.message)}
@@ -644,6 +677,8 @@ export default function Home(){
     else if(modal==='join')void send({action:'join',name,code});
   }
   const host=!!r&&r.owner===r.me;
+  const resume=<button type="button" className="textbtn resume-seat" disabled={busy}
+    onClick={()=>{setPass('');open('resume')}}><MonitorSmartphone/>Resume from another device</button>;
   const alert=error?<p className="error" role="alert">{error}</p>:null;
   return <main className={r?'game':'home'} onClickCapture={e=>{
     if((e.target as HTMLElement).closest('button:not(:disabled):not(.sound):not(.card)'))beep()
@@ -651,7 +686,8 @@ export default function Home(){
     <header>
       {!r?<Logo/>:<><button className="utility" onClick={()=>open('leave')}><LogOut size={18}/>Leave</button><Logo mini/></>}
       <div className="tools">
-        {r&&!r.solo&&!r.local&&<Chat key={[r.code,r.team,r.chat.access,r.chat.epoch].join('-')} r={r} post={postChat}/>}
+        {r&&<button className="utility switch-device" title="Switch device" aria-label="Switch device"
+          onClick={()=>open('transfer')}><MonitorSmartphone/><span>Switch device</span></button>}
         <button className={r?'icon':'help'} onClick={()=>open('help')} title="How to play" aria-label="How to play"><CircleHelp/>{!r&&<span>How to play</span>}</button>
         <button className="icon sound" onClick={()=>{audio.current=!sound;setSound(!sound);save('wordwave.sound',sound?'off':'on');beep(true)}} title={sound?'Mute sound':'Enable sound'} aria-label={sound?'Mute sound':'Enable sound'}>{sound?<Volume2/>:<VolumeX/>}</button>
         {canFull&&<button className="icon fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen" onClick={async()=>{
@@ -670,14 +706,18 @@ export default function Home(){
           <button className="join" disabled={busy} onClick={()=>{setCode('');open('join')}}><LogIn/>Join room</button>
         </div>
         <button className="solo-start" disabled={busy} onClick={()=>open('practice')}>{busy&&!modal?<LoaderCircle className="spin"/>:<Bot/>}{busy&&!modal?'Dealing cards…':'Practice with AI'}</button>
+        {resume}
         {!modal&&alert}
       </>}
     </div>:
-    <div className="gamebody">
+    <div className="play-area">
+      <div className="gamebody">
       {r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} copy={invite} remove={(seat)=>{setTarget({seat,name:r.players[seat].name});open('remove')}}/>:
         <MatchBoard key={r.turn?.id} r={r} roster={()=>open('roster')} send={send} busy={busy} openLobby={()=>open('lobby')} history={()=>open('history')} clues={()=>open('clues')}/>}
       {!modal&&alert}
       {offline&&<p className="network"><WifiOff size={16}/>Reconnecting…</p>}
+      </div>
+      {!r.solo&&!r.local&&<Chat key={[r.code,r.team,r.chat.access,r.chat.epoch].join('-')} r={r} post={postChat}/>}
     </div>}
     {notice&&<div className="toast" role="status">{notice}</div>}
     {modal==='roster'&&r&&<Dialog title="Teams" close={close}><TurnClock r={r}/><Roster r={r}/></Dialog>}
@@ -728,6 +768,21 @@ export default function Home(){
         </>}
         {modal==='join'&&<label>Room code<input className="code" autoCapitalize="characters" autoComplete="off" maxLength={6} value={code} onChange={e=>setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))} placeholder="ABC123" required/></label>}
         {alert}<button className="button primary" disabled={busy||!name.trim()||(modal==='create'&&!mode)||(modal==='join'&&code.length!==6)}>{busy?<LoaderCircle className="spin"/>:modal==='join'?<LogIn/>:<Plus/>}{modal==='join'?'Join room':'Create room'}</button>
+        {modal==='join'&&resume}
+      </form>
+    </Dialog>}
+    {modal==='transfer'&&r&&<Dialog title="Switch device" close={close}>
+      <Transfer room={r} send={send} busy={busy}/>{alert}
+    </Dialog>}
+    {modal==='resume'&&<Dialog title="Resume your game" close={close}>
+      <form className="entry" onSubmit={e=>{
+        e.preventDefault();
+        if(pass.length===16)void send({action:'redeem',code:pass.slice(0,6),token:pass.slice(6)});
+      }}>
+        <p>On your other device, choose <b>Switch device</b> and get a private code. Keep the game open there until you’re back in.</p>
+        <label>Transfer code<input value={pass} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+          placeholder="ABC123-ABCDE-FG234" onChange={e=>setPass(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16))}/></label>
+        {alert}<button className="button primary" disabled={busy||pass.length!==16}>Resume game</button>
       </form>
     </Dialog>}
     {modal==='invite'&&r&&<Dialog title="Invite friends" close={close}><p>Copy this link or share the room code <b>{r.code}</b>.</p><input readOnly autoFocus onFocus={e=>e.target.select()} onClick={e=>e.currentTarget.select()} value={roomURL(r.code)}/></Dialog>}

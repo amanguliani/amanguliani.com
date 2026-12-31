@@ -38,6 +38,9 @@ export function closingHint(o:Options):Hint|undefined{
   const add=(w:string)=>{if(!options.has(w))options.set(w,embedding(w))};
   for(const word of extra)add(word);
   if(language!=='en')for(const word of roman)add(word);
+  if(!visual)for(const word of targets)for(const clue of textReadings(word)??[]){
+    if(language!=='en'||!roman.has(clue))add(clue);
+  }
   if(visual)for(const w of targets)for(const tag of sceneTags(w))add(tag);
   if(preferred)add(preferred.clue);
 

@@ -93,7 +93,8 @@ test('Lobby choice controls four-player roles and can change before start',async
   assert.equal((await call(2,'sync',{code})).giver,true);
   for(const i of [1,3])hidden(await call(i,'sync',{code}));
 });
-import {decks} from '../game/connections.ts';
+import {textDecks,textReadings} from '../game/associations.ts';
+import {englishDecks} from '../game/english.ts';
 const words=groups=>groups.flatMap(g=>g.words);
 const teams=(size=2,mode='captain',level='casual')=>{
   const r=createRoom({key:keys[0],name:'Player0',action:'create',mode,level,capacity:size},0);
@@ -120,7 +121,7 @@ test('5000 deals · 9 and 8 follow the starting side, one black, seven neutrals,
     assert.equal(new Set(all.map(g=>g.clue)).size,all.length);
     for(const {clue,words:cluster} of all){
       byLevel[level].add(clue);
-      assert(decks[level].some(t=>t.meaning===clue||t.topic===clue));
+      assert(textDecks[level].some(t=>t.meaning===clue||t.topic===clue));
       assert(/^[a-z]+$/.test(clue));
       assert(!board.some(w=>conflicts(clue,w,mixed)));
       if(mixed)assert(cluster.some(w=>hindiCards.has(w))&&cluster.some(w=>!hindiCards.has(w)));
@@ -1031,4 +1032,69 @@ test('Timeout takes priority over the incoming AI clue',()=>{
   const after={...view(r),revision:2};
   assert(after.turn.clue);
   assert.equal(hapticEvent(before,after),'timeout');
+});
+
+test('English vocabulary has 3,000+ distinct playable words with alternate readings',()=>{
+  const all=new Set();
+  for(const level of levels){
+    for(const t of englishDecks[level]){
+      assert(t.hi.every(w=>hindiCards.has(w)));
+      for(const {clue,words} of t.readings){
+        assert.match(clue,/^[a-z]{2,24}$/);
+        assert.equal(words.length,new Set(words).size);
+        for(const w of words){
+          assert.match(w,/^[a-z]+$/);
+          assert(!hindiCards.has(w));
+          assert(connected(w,clue)&&connected(w,t.meaning));
+          assert(!conflicts(w,t.meaning,false)&&!conflicts(w,clue,false));
+        }
+      }
+    }
+    const cards=new Set(textDecks[level].flatMap(t=>t.en));
+    assert(cards.size>=1000);
+    for(const word of cards){
+      all.add(word);
+      assert([...textReadings(word)].filter(c=>!conflicts(c,word,false)).length>=2,word);
+    }
+  }
+  assert(all.size>=3000);
+});
+test('Rematches and lobby restarts avoid the last five English boards without exposing room history',()=>{
+  for(const level of levels){
+    const r=createRoom({action:'create',key:keys[0],name:'Host',mode:'captain',packs:['en'],level},0);
+    actAs(r,1,'join',{name:'Other'});
+    for(let i=0;i<2;i++)actAs(r,i,'team',{team:i});
+    const history=[];
+    for(let n=0;n<15;n++){
+      if(n%2===0){
+        if(n)actAs(r,0,'lobby');
+        actAs(r,0,'start');
+      }else{
+        actAs(r,r.turn.team,'guess',{word:r.black});
+        actAs(r,0,'restart');
+      }
+      const recent=new Set(history.slice(-5).flat());
+      assert(!r.board.some(w=>recent.has(w)));
+      assert.equal(r.recent.length,Math.min(n+1,5));
+      assert(!('recent' in view(r)));
+      history.push(r.board);
+    }
+  }
+});
+test('New practice games can skip the last five boards from this browser',async()=>{
+  const recentCards=[];
+  for(let n=0;n<8;n++){
+    const v=await call(0,'solo',{role:'guess',packs:['en'],recentCards});
+    assert(!v.board.some(w=>recentCards.flat().includes(w)));
+    recentCards.push(v.board);
+    if(recentCards.length>5)recentCards.shift();
+  }
+});
+test('AI can narrow a shared theme and discard readings that also match a hazard',()=>{
+  const targets=['pistachio','cashew','almond'];
+  const best=textHint(targets,['sunflower'],'en',()=>true,0);
+  assert.equal(best.count,3);
+  assert(!connected('sunflower',best.clue));
+  assert.equal(textHint(targets,['walnut'],'en',()=>true,2),undefined);
+  for(const clue of ['robbery','river','finance'])assert(connected('bank',clue));
 });

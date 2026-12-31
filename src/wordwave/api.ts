@@ -16,7 +16,7 @@ export async function play(request:Request, rooms:Rooms){
   try {
     if (!request.headers.get('content-type')?.startsWith('application/json'))return reply({error:'JSON required.'},415);
     const body=await request.text();
-    if(body.length>1200)return reply({error:'Move too long.'},413);
+    if(body.length>5000)return reply({error:'Move too long.'},413);
     const a:Action=JSON.parse(body);
     if(typeof a?.key!=='string'||!/^[a-f0-9-]{36}$/.test(a.key))throw new Problem('Invalid session.');
 

@@ -31,6 +31,16 @@ const keyOf=(code:string)=>'wordwave.room.'+code;
 const saved=(k:string)=>{try{return localStorage.getItem(k)||''}catch{return ''}};
 const save=(k:string,v:string)=>{try{if(v)localStorage.setItem(k,v);else localStorage.removeItem(k)}catch{}};
 
+// Only public text cards are retained. Refreshing or transferring a seat
+// should not consume another slot in the five-board history.
+function recentBoards():string[][]{
+  try{
+    const boards=JSON.parse(saved('wordwave.boards'));
+    return Array.isArray(boards)?boards.filter(row=>Array.isArray(row)&&row.length===25&&
+      row.every(w=>typeof w==='string'&&/^[a-z-]{1,32}$/.test(w))).slice(-5):[];
+  }catch{return []}
+}
+
 class GameError extends Error {
   status:number;
   constructor(s:string,n:number){super(s);this.status=n}
@@ -559,6 +569,11 @@ export default function Home(){
       else if(v.missed.length>prev.missed.length)beep(false);
       else if(v.found.length>prev.found.length||(!prev.turn?.clue&&v.turn?.clue)||(!prev.turn&&v.turn))beep(true,v.turn?.guesses.length);
     }
+    if(v.format==='text'&&v.board.length===25&&
+      (prev?.code!==v.code||prev.gameNumber!==v.gameNumber)){
+      const boards=recentBoards().filter(row=>row.join(' ')!==v.board.join(' '));
+      save('wordwave.boards',JSON.stringify([...boards.slice(-4),v.board]));
+    }
     current.current=v;setRoom(v);setOffline(false);
   },[beep]);
   const exit=useCallback(()=>{
@@ -644,7 +659,8 @@ export default function Home(){
     const entering=['create','join','solo','redeem'].includes(m.action),c=m.code||'',
       session=entering?{key:(c?saved(keyOf(c)):'')||crypto.randomUUID(),code:c}:channel.current;
     try{
-      const v=await request({...session,id:r?.turn?.id,...m}).catch(async err=>{
+      const recentCards=m.action==='create'||m.action==='solo'?recentBoards():undefined;
+      const v=await request({...session,id:r?.turn?.id,...m,recentCards}).catch(async err=>{
         // A lost response can follow a successful single-use redemption.
         // Keep the same key so refreshing the room can recover the seat.
         if(m.action!=='redeem'||!(err instanceof GameError)||err.status!==0)throw err;

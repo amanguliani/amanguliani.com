@@ -10,7 +10,7 @@ export function wordwaveLocal(server: ViteDevServer | PreviewServer) {
       req.setEncoding('utf8')
       for await (const chunk of req) {
         body += chunk
-        if (body.length > 1200) break
+        if (body.length > 5000) break
       }
       const response = await play(new Request('http://localhost/api/game', {
         method: req.method,

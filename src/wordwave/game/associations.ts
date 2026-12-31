@@ -1,3 +1,4 @@
+import {crossReadings,englishDecks} from './english.ts';
 import {themes} from './deck.ts';
 import {decks} from './connections.ts';
 import {easyThemes} from './easy.ts';
@@ -5,7 +6,14 @@ import {duetPool} from './duet.ts';
 import {hindiKeyword} from './hindi.ts';
 
 const withCompounds=(level:keyof typeof decks)=>decks[level].map(t=>({...t,duet:duetPool.get(t.meaning)!}));
-export const textDecks={easy:easyThemes,casual:withCompounds('casual'),sharp:withCompounds('sharp')};
+export const originalDecks={easy:easyThemes,casual:withCompounds('casual'),sharp:withCompounds('sharp')};
+
+// Keep the original pools available to games without English selected.
+export const textDecks={
+  easy:[...originalDecks.easy,...englishDecks.easy],
+  casual:[...originalDecks.casual,...englishDecks.casual],
+  sharp:[...originalDecks.sharp,...englishDecks.sharp],
+};
 
 // Index every known reading independently of the deal. This lets a captain
 // discover new connections across the original groups as the board empties.
@@ -27,22 +35,28 @@ for(const deck of Object.values(textDecks))for(const t of deck){
   if(t.meaning!==t.topic)roman.add(t.topic);
   link([...new Set([t.meaning,t.topic])],[...t.en,...t.hi,...t.duet]);
 }
-for(const [clue,...cards] of themes)link([clue],cards);
+for(const deck of Object.values(englishDecks))for(const t of deck){
+  for(const part of t.readings)link([part.clue],part.words);
+}
+for(const [clue,...cards] of [...themes,...crossReadings])link([clue],cards);
 
 export const textReadings=(word:string):ReadonlySet<string>|undefined=>readings.get(hindiKeyword(word));
 export const connected=(word:string,clue:string)=>!!meanings.get(clue)?.has(hindiKeyword(word));
 
-export function textHint(targets:string[],others:string[],language:string,legal:(s:string)=>boolean,minCount:number){
+export function textHint(targets:string[],others:string[],language:string,legal:(s:string)=>boolean,minCount:number,quality?:(clue:string)=>number){
   const counts=new Map<string,number>();
   for(const card of targets)for(const clue of readings.get(hindiKeyword(card))??[]){
     if(language==='en'&&roman.has(clue))continue;
     counts.set(clue,(counts.get(clue)??0)+1);
   }
   let best:{clue:string,count:number}|undefined;
+  let bestQuality=-Infinity;
   for(const [clue,count] of counts){
     if(count<=minCount||count<(best?.count??0))continue;
-    if(count===best?.count&&!(language==='hi'&&roman.has(clue)&&!roman.has(best.clue)))continue;
     if(!legal(clue)||others.some(w=>connected(w,clue)))continue;
+    const score=(quality?.(clue)??0)+(language==='hi'&&roman.has(clue)?1:0);
+    if(count===best?.count&&score<=bestQuality)continue;
+    bestQuality=score;
     best={clue,count};
   }
   return best;

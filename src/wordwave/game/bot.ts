@@ -170,3 +170,23 @@ export function newAssociation(targets:string[],others:string[],black:string|und
   }
   return {clue,count};
 }
+
+// Compare equally broad clues by their weakest intended link and strongest
+// distraction. Missing vectors are neutral, curated associations still work.
+export function clueQuality(targets:string[],others:string[],black:string|undefined,recent:string[]){
+  const profile=(word:string)=>({word,v:vector(hindiKeyword(word)),extra:extraReadings([word,hindiKeyword(word)])});
+  const own=targets.map(profile),rest=others.map(profile);
+  const used=new Set(recent);
+  return (clue:string)=>{
+    const v=vector(hindiKeyword(clue));
+    let weakest=1,risk=0;
+    for(const card of own)if(connected(card.word,clue)){
+      weakest=Math.min(weakest,similarity(v,card.v));
+    }
+    for(const card of rest){
+      const score=card.extra.has(clue)?1:similarity(v,card.v);
+      risk=Math.max(risk,score*(card.word===black?1.6:1));
+    }
+    return weakest-risk-(used.has(clue)?.3:0);
+  };
+}

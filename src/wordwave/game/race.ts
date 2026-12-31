@@ -1,10 +1,11 @@
 import {BOARD_SIZE,shuffle} from './deck.ts';
-import {connected,textDecks} from './associations.ts';
+import {connected,originalDecks,textDecks} from './associations.ts';
 import type {Level} from './difficulty.ts';
 import {hindiKeyword} from './hindi.ts';
 import {pictures,pictureThemes,primaryThemes,depicts} from './pictures.ts';
 import {PACKS,type CardFormat,type Pack} from './packs.ts';
 
+export type RecentDeal={cards:string[],clues:string[]};
 export type Group={clue:string,words:string[]};
 export function conflicts(a:string,b:string,mixed:boolean){
   const same=(x:string,y:string)=>x===y||x+'s'===y||y+'s'===x;
@@ -36,10 +37,11 @@ function dealSizes(level:Level,available:number,attempt:number){
 // Rotate packs within each clue. Across 25 cards the active packs differ by
 // at most one card. The first side gets nine targets regardless of its color.
 export function raceBoard(mixed:boolean,level:Level='casual',starter=0,
-  selected:Pack[]=mixed?['en','hi']:['en'],format:CardFormat='text'){
+  selected:Pack[]=mixed?['en','hi']:['en'],format:CardFormat='text',recent:RecentDeal[]=[]){
   const packs=PACKS.filter(p=>selected.includes(p));
   const visual=format==='pictures';
-  const allTopics=visual?(level==='easy'?primaryThemes:pictureThemes).map(t=>({...t,meaning:level==='sharp'?t.hard:t.meaning})):textDecks[level];
+  const allTopics=visual?(level==='easy'?primaryThemes:pictureThemes).map(t=>({...t,meaning:level==='sharp'?t.hard:t.meaning})):
+    packs.includes('en')?textDecks[level]:originalDecks[level];
   const available=packs.length===1?Math.max(...allTopics.map(t=>t[packs[0]].length)):9;
   const key=(w:string)=>visual?pictures[w]:mixed?hindiKeyword(w):w;
   const schedule=Array.from({length:BOARD_SIZE},(_,i)=>packs[i%packs.length]);
@@ -49,22 +51,38 @@ export function raceBoard(mixed:boolean,level:Level='casual',starter=0,
     schedule[17]=packs[0];
   }
   for(let attempt=0;attempt<6;attempt++){
+    // Relax the oldest exclusions first for small packs. The last attempt
+    // has no history constraint so a small pool can always deal again.
+    const avoid=recent.slice(Math.max(0,recent.length-5+attempt));
+    const unavailable=new Set(avoid.flatMap(d=>d.cards.map(key)));
+    const lastClues=new Set(avoid.flatMap(d=>d.clues));
     const topics=shuffle(allTopics);
+    if(lastClues.size)topics.sort((a,b)=>Number(lastClues.has(a.meaning)||lastClues.has(a.topic))-
+      Number(lastClues.has(b.meaning)||lastClues.has(b.topic)));
     const [sizes1,sizes2]=dealSizes(level,available,attempt);
     const sizes=[...sizes1,...sizes2];
+    // Expanded English topics have no Duet translations. Group some English
+    // slots together so these themes can still be targets in a Duet mix.
+    const order=[...schedule];
+    if(!visual&&packs.includes('en')&&packs.includes('duet')){
+      for(const [offset,length] of [[0,9],[9,8]]){
+        const side=order.slice(offset,offset+length);
+        order.splice(offset,length,...side.filter(p=>p==='en'),...side.filter(p=>p!=='en'));
+      }
+    }
     const groups:Group[]=[],cards:string[]=[];
     const used=new Set<string>(),blocked=new Set<string>();
     // Only the intended group should carry an AI clue's known visual details.
     // In particular, don't accidentally deal a matching picture as the black card.
     const relates=(w:string,clue:string)=>conflicts(w,clue,mixed)||(visual?depicts(w,clue):connected(w,clue));
-    const fits=(w:string)=>w!=='jungle'&&!!key(w)&&!used.has(key(w))&&!blocked.has(key(w))&&
+    const fits=(w:string)=>w!=='jungle'&&!!key(w)&&!unavailable.has(key(w))&&!used.has(key(w))&&!blocked.has(key(w))&&
       !groups.some(g=>relates(w,g.clue));
     const add=(w:string)=>{cards.push(w);used.add(key(w))};
     for(const t of topics){
       const clue=mixed&&(packs.length===1||Math.random()<.5)?t.topic:t.meaning;
       if(groups.some(g=>g.clue===clue)||cards.some(w=>relates(w,clue)))continue;
       const size=sizes[groups.length],matches:string[]=[];
-      for(const p of schedule.slice(cards.length,cards.length+size)){
+      for(const p of order.slice(cards.length,cards.length+size)){
         const word=shuffle(t[p]).find(w=>fits(w)&&!conflicts(w,clue,mixed)&&!matches.some(m=>key(m)===key(w)));
         if(!word)break;
         matches.push(word);
@@ -77,7 +95,7 @@ export function raceBoard(mixed:boolean,level:Level='casual',starter=0,
     }
     if(groups.length!==sizes.length)continue;
     while(cards.length<BOARD_SIZE){
-      const pack=schedule[cards.length];
+      const pack=order[cards.length];
       let candidate:string|undefined;
       for(const t of shuffle(topics)){
         candidate=shuffle(t[pack]).find(fits);

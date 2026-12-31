@@ -1,8 +1,8 @@
 import {isSelection,languageFor,defaultPacks,type CardFormat,type Pack} from './packs.ts';
 import {minPlayers,ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from './players.ts';
-import {conflicts,raceBoard,type Group} from './race.ts';
+import {conflicts,raceBoard,type Group,type RecentDeal} from './race.ts';
 import {canonicalHindi,type Language} from './hindi.ts';
-import {rankCards,newAssociation,pictureHint} from './bot.ts';
+import {rankCards,newAssociation,pictureHint,clueQuality} from './bot.ts';
 import {isLevel,type Level} from './difficulty.ts';
 import {textHint,connected} from './associations.ts';
 import {depicts} from './pictures.ts';
@@ -21,12 +21,14 @@ type Play={team:number,clue:string,count:number,linked?:number,guesses:Guess[]};
 type Turn=Play & {id:string,plan:string[],due:number,deadline?:number,pausedMs?:number};
 type Recap=Play & {reason:Finish};
 export type Room={
+  recent?:RecentDeal[],
   timer?:number,chat?:Streams,gameNumber?:number,openingRun?:{side:number,length:number},
   rules:2,players:Person[],capacity?:number,owner:number,mode:Match,level:Level,language:Language,packs?:Pack[],format?:CardFormat,solo:boolean,
   phase:'lobby'|'round'|'end',leads:number[],starter:number,role:Role,
   board:string[],black?:string,winner?:number,groups:Group[],whiteGroups?:Group[],handoff?:boolean,turn:Turn|null,history:Recap[],found:string[][],missed:string[][]
 };
 export type Action={
+  recentCards?:string[][],
   token?:string,
   timer?:number,channel?:Channel,chatEpoch?:number,message?:string,readyNext?:boolean,
   action:string,key:string,team?:number,capacity?:number,code?:string,name?:string,seat?:number,id?:string,role?:Role,step?:number,
@@ -92,6 +94,12 @@ export function createRoom(a:Action,now=Date.now()):Room{
     solo:a.action==='solo',phase:'lobby',role:'guess',leads:[0,2],starter:0,board:[],groups:[],
     turn:null,history:[],found:[[],[]],missed:[[],[]]};
   configure(r,a);
+  // The creator may supply only previously displayed words. Ignore malformed
+  // preferences and never accept an answer key or team assignments.
+  if(Array.isArray(a.recentCards)){
+    r.recent=a.recentCards.slice(-5).filter(cards=>Array.isArray(cards)&&cards.length===25&&
+      cards.every(w=>typeof w==='string'&&/^[a-z-]{1,32}$/.test(w))).map(cards=>({cards,clues:[]}));
+  }
   if(r.solo)r.mode='bot';
   resetLeads(r);
   if(r.solo)start(r,now);
@@ -123,16 +131,19 @@ function hint(r:Room,team:number){
   const legal=(word:string)=>!used.has(clueKey(r,word))&&!r.board.some(w=>conflicts(w,word,r.language!=='en'));
   const other=r.board.filter(w=>!remaining.includes(w)&&!played(r,team,w));
   // Recount after every pick, including bonus guesses or gifts from the
-  // opposite team. Prefer the original reading only when coverage ties.
+  // opposite team. Older boards may predate new distractor associations.
   let best:{clue:string,count:number}|undefined;
   for(const g of groupsFor(r,team)){
     const count=g.words.filter(w=>remaining.includes(w)).length;
-    if(count>(best?.count??0)&&legal(g.clue))best={clue:g.clue,count};
+    if(count>(best?.count??0)&&legal(g.clue)&&
+      (r.format==='pictures'||!other.some(w=>connected(w,g.clue))))best={clue:g.clue,count};
   }
+  const recentClues=r.recent?.slice(0,-1).flatMap(d=>d.clues)??[];
   const freshGroup=r.format==='pictures'?
     pictureHint(remaining,other,r.black,legal,r.language==='hi'):
-    textHint(remaining,other,r.language,legal,best?.count??0);
-  if(freshGroup&&freshGroup.count>(best?.count??0))best=freshGroup;
+    textHint(remaining,other,r.language,legal,Math.max(0,(best?.count??1)-1),
+      clueQuality(remaining,other,r.black,recentClues));
+  if(freshGroup&&(r.format!=='pictures'||freshGroup.count>(best?.count??0)))best=freshGroup;
   const rivals=new Set(targets(r,1-team).filter(w=>!played(r,1-team,w)));
   const visual=r.format==='pictures';
   const matches=visual?depicts:connected;
@@ -169,15 +180,22 @@ function start(r:Room,now:number){
   r.openingRun={side:r.starter,length:last?.side===r.starter?last.length+1:1};
   if(r.mode==='captain'||(r.mode==='duo'&&r.players.length===1))resetLeads(r);
   else if(r.players.length===1)r.leads[0]=r.role==='guess'?-1:0;
-  const deal=raceBoard(r.language!=='en',r.level,r.starter,r.packs,r.format);
+  const deal=raceBoard(r.language!=='en',r.level,r.starter,r.packs,r.format,r.recent);
+  const clues=[...deal.groups,...deal.whiteGroups].map(g=>g.clue);
+  r.recent=[...(r.recent??[]).slice(-4),{cards:deal.board,clues}];
   r.board=deal.board;r.black=deal.black;r.groups=deal.groups;r.whiteGroups=deal.whiteGroups;r.phase='round';
   begin(r,r.starter,now);
+}
+function rememberClue(r:Room,clue:string){
+  const clues=r.recent?.at(-1)?.clues;
+  if(clues&&clues.length<40&&!clues.includes(clue))clues.push(clue);
 }
 function begin(r:Room,team:number,now:number){
   const turn:Turn={id:crypto.randomUUID(),team,clue:'',count:0,guesses:[],plan:[],due:0};
   r.turn=turn;
   r.handoff=local(r)&&(r.mode==='duo'||r.history.length>0);
   if(r.mode==='captain'||(r.mode==='bot'&&(team===1||r.leads[team]===-1)))Object.assign(turn,hint(r,team));
+  if(turn.clue)rememberClue(r,turn.clue);
   if(teamBot(r,team))planGuesses(r,turn,now);
   else startPhaseClock(r,turn,now);
 }
@@ -481,7 +499,7 @@ function applyAction(r:Room,a:Action,now:number){
     check(!hasClue(r,clue),'That clue has already been used. Try a different word.');
     const remaining=goal(r,team)-r.found[team].length;
     check(typeof a.count==='number'&&Number.isInteger(a.count)&&a.count>0&&a.count<=remaining,'Pick a number from 1 to '+remaining+'.');
-    t.clue=clue;t.count=a.count;
+    t.clue=clue;t.count=a.count;rememberClue(r,clue);
     if(local(r)){
       // Split the captain and guesser views and invalidate any late captain actions.
       t.id=crypto.randomUUID();r.handoff=true;

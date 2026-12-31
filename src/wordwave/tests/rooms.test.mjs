@@ -1576,3 +1576,91 @@ test('Private reactions respect the audience, membership cutoffs, retention and 
   for(let i=0;i<chatLimit;i++)chatAs(r,2,'team','newer');
   assert.throws(()=>reactAs(r,2,'team',1,'👍'),/available/);
 });
+
+test('A waiting captain can privately queue, change, transfer and cancel a clue before it goes live',async()=>{
+  const {code,watchToken}=await call(0,'create',{mode:'duo',capacity:4,timer:90});
+  for(let i=1;i<4;i++)await call(i,'join',{code});
+  for(let i=0;i<4;i++)await call(i,'team',{code,team:i<2?0:1});
+  await call(0,'shareView',{code});
+  const v=await call(0,'start',{code});
+  const id=v.turn.id;
+  const queued={code,id,clue:'nightfall',count:2};
+  for(const i of [0,1,3])await call(i,'queueClue',queued,400);
+  const saved=await call(2,'queueClue',queued);
+  assert.equal(saved.queued.clue,'nightfall');
+  assert.equal(saved.turn.deadline,v.turn.deadline);
+  assert.equal(saved.turn.clue,'');
+  assert.equal(clueLog(saved).length,0);
+  for(const other of [await call(0,'sync',{code}),await call(3,'sync',{code}),await call(5,'watch',{key:watchToken})]){
+    assert(!JSON.stringify(other).includes('nightfall'));
+    assert(!other.queued);
+  }
+  await call(2,'queueClue',{...queued,clue:'sunspot'});
+  const {transfer}=await call(2,'transfer',{code});
+  const moved=await call(6,'redeem',{code,token:transfer.token});
+  assert.equal(moved.queued.clue,'sunspot');
+  assert.equal((await call(6,'cancelClue',{code,id})).queued,undefined);
+  await call(0,'clue',{code,id,clue:'evergreen',count:1});
+  await call(6,'queueClue',{...queued,clue:'evergreen'},400);
+  await call(6,'queueClue',queued);
+  const next=await call(1,'pass',{code,id,step:0});
+  assert.equal(next.turn.clue,'nightfall');
+  assert.equal(next.turn.count,2);
+  assert.equal(next.queued,undefined);
+  assert.deepEqual(clueLog(next).map(c=>c.clue),['nightfall','evergreen']);
+  await call(6,'cancelClue',{code,id},400);
+  await call(6,'clue',{code,id:next.turn.id,clue:'sunspot',count:1},400);
+});
+
+test('Queued clues respect active clues, deadlines, selected card reveals and game endings',()=>{
+  const game=()=>{
+    const r=teams(4,'duo');
+    const cards=words(r.whiteGroups).slice(0,2);
+    actAs(r,2,'queueClue',{clue:'nightfall',count:2,cards});
+    return {r,cards};
+  };
+  const {r}=game();
+  actAs(r,0,'clue',{clue:'Nightfall',count:2});
+  assert(!view(r,2).queued);
+  actAs(r,1,'pass');
+  assert.equal(r.turn.clue,'');
+  for(const selected of [1,2]){
+    const {r,cards}=game();
+    actAs(r,2,'queueClue',{clue:'daylight',count:selected,cards:cards.slice(0,selected)});
+    actAs(r,0,'clue',{clue:'sunspot',count:1});
+    actAs(r,1,'guess',{word:cards[0]});
+    assert.equal(r.turn.count,selected-1);
+    assert.equal(r.turn.clue,selected===1?'':'daylight');
+  }
+  const timed=game().r;
+  actAs(timed,1,'sync',{},90000);
+  assert.equal(timed.turn.clue,'nightfall');assert.equal(timed.turn.deadline,180000);
+  assert.equal(timed.history.length,1);
+  for(const black of [true,false]){
+    const {r}=game();
+    const red=words(r.groups);
+    r.found[0]=red.slice(1);
+    actAs(r,0,'clue',{clue:'sunspot',count:1});
+    actAs(r,1,'guess',{word:black?r.black:red[0]});
+    assert.equal(r.phase,'end');
+    assert.equal(r.winner,black?1:0);
+    assert(!r.turn.queued);
+    assert(!JSON.stringify(view(r,2)).includes('nightfall'));
+    actAs(r,0,'restart');
+    assert(!r.turn.queued&&!r.turn.clue);
+  }
+});
+
+test('Queued selections must be valid and cannot survive a captain leaving',()=>{
+  tosses=[1];
+  const r=teams(6,'duo');
+  const word=words(r.groups)[0];
+  for(const cards of [[r.black],[word,word],words(r.whiteGroups).slice(0,1)]) {
+    assert.throws(()=>actAs(r,0,'queueClue',{clue:'nightfall',count:cards.length,cards}),/remaining cards/);
+  }
+  actAs(r,0,'queueClue',{clue:'nightfall',count:1,cards:[word]});
+  actAs(r,0,'leave');
+  assert.equal(r.phase,'round');
+  assert(!r.turn.queued);
+  assert(!view(r,1).queued);
+});

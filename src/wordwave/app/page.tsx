@@ -164,6 +164,7 @@ function Help({language}:{language:Language}){
     <p>After the game, guests can mark themselves ready. The host can start the next game at any time with the same teams and settings.</p>
     <p><b>Playing catch-up?</b> The number beside an AI clue is how many cards that clue connects. You can take one bonus guess. If you’re behind, unfinished clues from earlier turns can give you more optional guesses. Revisit your clues or stop at any time. A wrong guess still ends the turn.</p>
     <p><b>Viewer link</b> Share the live board from the eye button. Viewers can follow the game without taking a seat or seeing chat. If the host leaves or disconnects for 55 seconds, a player can claim host.</p>
+    <p><b>Queue a clue</b> while the other team plays. Only you can see it until your turn starts. Edit or cancel it before then. If the other captain uses that word first or the game ends, the queue clears.</p>
     <p><b>Giving clues?</b> Tap your highlighted words or pick a number. Use one word that isn’t on the board. Any of your team’s hidden words can score.</p>
     <p><a className="tech-link" href="/wordwave/docs/guide.html" target="_blank" rel="noopener noreferrer">Original Wordwave technical guide</a></p>
   </div>
@@ -341,12 +342,20 @@ function GameLog({r,initial,close}:{r:View,initial:'clues'|'history',close:()=>v
     </div>
   </Dialog>
 }
-function ClueForm({r,send,busy,count,setCount}:RoomProps & {count:number,setCount:(n:number)=>void}){
+function ClueForm({r,send,busy,count,setCount,queueCards}:RoomProps & {queueCards?:string[],count:number,setCount:(n:number)=>void}){
   const max=r.goal-r.score[r.team],hint=r.turn?.suggestion,unit=r.format==='pictures'?'picture':'word';
-  const [typed,setTyped]=useState('');
-  const repeated=!!typed.trim()&&r.history.some(h=>h.clue===typed.trim().toLowerCase());
+  const queue=!!queueCards;
+  const label=queue?r.queued?'Update':'Queue':'Give clue';
+  const [typed,setTyped]=useState(r.queued?.clue??'');
+  const word=typed.trim().toLowerCase();
+  const repeated=!!word&&(r.history.some(h=>h.clue===word)||(queue&&r.turn?.clue===word));
+  const unchanged=r.queued&&word===r.queued.clue&&count===r.queued.count&&
+    (r.queued.cards??[]).join(' ')===(queueCards??[]).join(' ');
   return <>
-    <form className="give" aria-label="Give a clue" onSubmit={e=>{e.preventDefault();void send({action:'clue',clue:typed,count})}}>
+    <form className="give" aria-label={queue?'Queue a clue':'Give a clue'} onSubmit={e=>{
+      e.preventDefault();
+      void send({action:queue?'queueClue':'clue',clue:typed,count,cards:queueCards?.length?queueCards:undefined});
+    }}>
       <input aria-label="One-word clue" placeholder="One-word clue" autoComplete="off" autoCapitalize="none" spellCheck={false}
         maxLength={24} value={typed} onChange={e=>setTyped(e.target.value)}/>
       <div className="number">
@@ -355,7 +364,7 @@ function ClueForm({r,send,busy,count,setCount}:RoomProps & {count:number,setCoun
         </select>
         <ChevronDown size={16}/>
       </div>
-      <button className="button primary" disabled={busy||repeated||!typed.trim()}><Lightbulb size={18}/>Give clue</button>
+      <button className="button primary" disabled={busy||repeated||unchanged||!word}><Lightbulb size={18}/>{label}</button>
     </form>
     {repeated&&<span role="alert" className="repeat-warning">That clue has already been used. Try another word.</span>}
     {hint&&<button className="textbtn exampleClue" disabled={busy} onClick={()=>{setTyped(pretty(hint.clue));setCount(hint.count)}}><Zap size={16}/>Try a suggested clue</button>}
@@ -394,6 +403,14 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
   }
   function manualCount(n:number){setMarked([]);setCount(n)}
   const waiting=!end&&!mine;
+  const canQueue=waiting&&giver&&!r.local;
+  const [editing,setEditing]=useState(false);
+  const composing=ask||(canQueue&&editing);
+  function startQueue(){
+    setMarked(r.queued?.cards??[]);
+    setCount(r.queued?.count??normal);
+    setEditing(true);
+  }
   const lastGuess=t.guesses.at(-1);
   const canRevisit=r.history.some(h=>h.team===t.team&&h.clue);
   const progress=step+' of '+t.count+' correct';
@@ -456,10 +473,23 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         <><h1>{t.clue?<><span>{pretty(t.clue)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
           <p className={bonus||extra?'bonus':''}>{(bonus||!!extra)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>
+    {canQueue&&<div className={'clue-queue giving-clue '+(r.team?'blue-team':'red-team')}>
+      {editing?<><div className="queue-row">
+        <b><Crown/>Your next clue</b>
+        <button type="button" disabled={busy} onClick={()=>setEditing(false)}>{r.queued?'Discard edits':'Close'}</button>
+      </div>
+      <ClueForm r={r} send={send} busy={busy} count={count} setCount={manualCount} queueCards={marked}/>
+      <p>{r.queued?'Your saved clue stays queued until you update it.':'Only you can see this until your turn starts.'}</p></>:
+      r.queued?<div className="queue-row">
+        <b role="status"><Check/>Queued · {clueLabel(r.queued)}</b>
+        <button disabled={busy} onClick={startQueue}>Edit</button>
+        <button disabled={busy} onClick={()=>send({action:'cancelClue'})}>Cancel</button>
+      </div>:<button className="smallbtn" onClick={startQueue}><Lightbulb/>Queue next clue</button>}
+    </div>}
     <div className="board square" role="group" aria-label={visual?'5 by 5 picture board':'5 by 5 word board'}>
       {r.board.map((word,index)=>{
         const flipped=r.revealed.find(g=>g.word===word),target=r.targets.includes(word),rival=r.opposing.includes(word),
-          fatal=r.black===word||flipped?.side==='black',markable=ask&&target&&!flipped,picked=markable&&marked.includes(word),
+          fatal=r.black===word||flipped?.side==='black',markable=composing&&target&&!flipped,picked=markable&&marked.includes(word),
           side=flipped?.side??(target?r.team:rival?1-r.team:null),colored=typeof side==='number',
           state=fatal?'fatal-card':flipped?(colored?'found owner'+side:'missed'):target?'target key'+side:rival?'rival-key key'+side:'',
           desc=fatal?'black card':flipped?(colored?teams[side]+', found':'neutral'):target?teams[r.team]+', target':rival?teams[1-r.team]+', opponent’s word':'';
@@ -487,7 +517,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         {focusPick&&<span className="picked-zoom">Picked by {pickedBy(r,focusPick.seat,focusPick.byTeam)}</span>}
         <TurnClock r={r}/>
         {guess&&!focusPick?<button className="button primary" disabled={busy} onClick={()=>{setZoom(null);void send({action:'guess',step,word:focus})}}>Guess this picture</button>:
-          ask&&focusTeam===r.team&&!focusPick?<button className="button primary" onClick={()=>{mark(focus);setZoom(null)}}>{marked.includes(focus)?'Deselect picture':'Select for clue'}</button>:
+          composing&&focusTeam===r.team&&!focusPick?<button className="button primary" onClick={()=>{mark(focus);setZoom(null)}}>{marked.includes(focus)?'Deselect picture':'Select for clue'}</button>:
           <button className="smallbtn" onClick={()=>setZoom(null)}>Back to board</button>}
       </div>
     </Dialog>}
@@ -608,6 +638,10 @@ export default function Home(){
     const prev=current.current;
     if(prev&&prev.code===v.code&&(prev.revision>v.revision||(prev.revision===v.revision&&prev.serverNow>v.serverNow)))return;
     if(prev&&prev.code===v.code){
+      if(prev.queued&&!v.queued&&v.phase==='round'&&v.gameNumber===prev.gameNumber){
+        if(v.turn?.clue===prev.queued.clue&&v.turn.team!==v.team)setNotice('The other captain used your word. Queue a new clue.');
+        else if(v.turn?.team===v.team&&!v.turn.clue)setNotice('Your selected cards were revealed. Give a new clue.');
+      }
       const chat=!document.hidden&&incomingChat(prev,v);
       if(chat)beep(false,0,true);
       if(hapticsEnabled.current){
@@ -842,7 +876,7 @@ export default function Home(){
         <p>The live board will appear here when play starts.</p>
         <Roster r={r}/>
       </section>:r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} copy={invite} remove={(seat)=>{setTarget({seat,name:r.players[seat].name});open('remove')}}/>:
-        <MatchBoard key={r.turn?.id} r={r} roster={()=>open('roster')} send={send} busy={busy} openLobby={()=>open('lobby')} history={()=>open('history')} clues={()=>open('clues')}/>}
+        <MatchBoard key={r.turn?.id+JSON.stringify(r.queued)} r={r} roster={()=>open('roster')} send={send} busy={busy} openLobby={()=>open('lobby')} history={()=>open('history')} clues={()=>open('clues')}/>}
       {!modal&&alert}
       {offline&&<p className="network"><WifiOff size={16}/>Reconnecting…</p>}
       </div>

@@ -18,7 +18,8 @@ type Finish='timeout'|'miss'|'bonus'|'pass'|'win'|'black'|'opponent';
 type Side=number|'black'|'neutral';
 type Guess={word:string,seat:number,hit:boolean,side:Side};
 type Play={intended?:string[],team:number,clue:string,count:number,linked?:number,guesses:Guess[]};
-type Turn=Play & {catchUp?:number,id:string,plan:string[],due:number,deadline?:number,pausedMs?:number};
+type QueuedClue={team:number,clue:string,count:number,cards?:string[]};
+type Turn=Play & {queued?:QueuedClue,catchUp?:number,id:string,plan:string[],due:number,deadline?:number,pausedMs?:number};
 type Recap=Play & {reason:Finish};
 export type Room={
   watchToken?:string,
@@ -29,7 +30,7 @@ export type Room={
   board:string[],black?:string,winner?:number,groups:Group[],whiteGroups?:Group[],handoff?:boolean,turn:Turn|null,history:Recap[],found:string[][],missed:string[][]
 };
 export type Action={
-  seq?:number,reaction?:Reaction,active?:boolean,
+  cards?:string[],seq?:number,reaction?:Reaction,active?:boolean,
   recentCards?:string[][],
   token?:string,gameNumber?:number,
   timer?:number,channel?:Channel,chatEpoch?:number,message?:string,readyNext?:boolean,
@@ -314,12 +315,20 @@ function rememberClue(r:Room,clue:string){
   if(clues&&clues.length<40&&!clues.includes(clue))clues.push(clue);
 }
 function begin(r:Room,team:number,now:number){
+  // A queue belongs only to the turn immediately before this one.
+  const next=r.turn?.queued;
   const turn:Turn={id:crypto.randomUUID(),team,clue:'',count:0,guesses:[],plan:[],due:0};
   r.turn=turn;
   r.handoff=local(r)&&(r.mode==='duo'||r.history.length>0);
   if(r.mode==='captain'||(r.mode==='bot'&&(team===1||r.leads[team]===-1)))Object.assign(turn,hint(r,team));
+  else if(next?.team===team&&r.leads[team]>=0&&!hasClue(r,next.clue)){
+    // The opponent may have uncovered one of the selected cards.
+    const remaining=goal(r,team)-r.found[team].length;
+    const count=next.cards?.filter(w=>!played(r,team,w)).length??Math.min(next.count,remaining);
+    if(count>0){turn.clue=next.clue;turn.count=count}
+  }
   if(turn.clue)rememberClue(r,turn.clue);
-  if(teamBot(r,team))planGuesses(r,turn,now);
+  if(teamBot(r,team)||(turn.clue&&r.solo&&r.leads[team]>=0))planGuesses(r,turn,now);
   else startPhaseClock(r,turn,now);
 }
 // A clue and the team's guesses are separately timed phases. Only entering
@@ -358,7 +367,7 @@ function finish(r:Room,t:Turn,reason:Finish,now:number,winner?:number){
   const {team,clue,count,guesses,intended}=t;
   r.history.push({team,clue,count,intended,...(t.linked?{linked:t.linked}:{}),guesses,reason});
   if(winner!==undefined){
-    delete t.deadline;delete t.pausedMs;
+    delete t.queued;delete t.deadline;delete t.pausedMs;
     r.winner=winner;r.phase='end';t.plan=[];t.due=0;r.handoff=false;return;
   }
   begin(r,1-team,now);
@@ -410,6 +419,7 @@ function canContinue(r:Room,seat:number){
 function remove(r:Room,seat:number){
   check(Number.isInteger(seat)&&r.players[seat],'This seat is empty.');
   const keep=canContinue(r,seat);
+  if(r.turn?.queued&&r.leads[r.turn.queued.team]===seat)delete r.turn.queued;
   r.players.splice(seat,1);
   r.leads=r.leads.map(i=>i===seat?-1:i>seat?i-1:i);
   if(r.owner===seat)r.owner=-1;
@@ -540,6 +550,16 @@ export function act(r:Room,a:Action,now=Date.now()){
   if(needsToken)r.watchToken=crypto.randomUUID();
   return changed||upgrade||needsToken;
 }
+function validateClue(r:Room,a:Action,team:number){
+  const clue=typeof a.clue==='string'?a.clue.trim().toLowerCase():'';
+  check(/^[a-z]{2,24}$/.test(clue),'Give one word using 2–24 English letters.');
+  // Picture labels are hidden until a guess. A clue can describe any visible detail.
+  check(r.format==='pictures'||!r.board.some(w=>conflicts(w,clue,r.language!=='en')),'Choose a clue that isn’t on the board.');
+  check(!hasClue(r,clue),'That clue has already been used. Try a different word.');
+  const remaining=goal(r,team)-r.found[team].length;
+  check(typeof a.count==='number'&&Number.isInteger(a.count)&&a.count>0&&a.count<=remaining,'Pick a number from 1 to '+remaining+'.');
+  return {clue,count:a.count};
+}
 function applyAction(r:Room,a:Action,now:number){
   check(r.rules===2,'This game used the old rules. Start a new board.',410);
   // Keep any match already in progress on its original sides. Old lobbies
@@ -654,18 +674,28 @@ function applyAction(r:Room,a:Action,now:number){
     return advance(r,now,true);
   }
   const team=teamFor(r,seat);
-  check(team===t.team,'Wait for your team’s turn.');
   const giver=givesClue(r,seat);
+  if(a.action==='queueClue'||a.action==='cancelClue'){
+    check(giver&&!local(r)&&team!==t.team,'Only the waiting captain can queue a clue.');
+    if(a.action==='cancelClue'){delete t.queued;return true}
+    const {clue,count}=validateClue(r,a,team);
+    check(!t.clue||clueKey(r,clue)!==clueKey(r,t.clue),'That clue is already in play.');
+    if(a.cards!==undefined){
+      const own=targets(r,team);
+      check(Array.isArray(a.cards)&&a.cards.length===count&&new Set(a.cards).size===count&&
+        a.cards.every(w=>own.includes(w)&&!played(r,team,w)),'Select only your remaining cards.');
+    }
+    t.queued={team,clue,count,cards:a.cards};
+    return true;
+  }
+  check(team===t.team,'Wait for your team’s turn.');
   if(a.action==='clue'){
     check(giver&&!t.clue,'Only the clue-giver can send one clue per turn.');
-    const clue=typeof a.clue==='string'?a.clue.trim().toLowerCase():'';
-    check(/^[a-z]{2,24}$/.test(clue),'Give one word using 2–24 English letters.');
-    // Picture labels are hidden until a guess. A clue can describe any visible detail.
-    check(r.format==='pictures'||!r.board.some(w=>conflicts(w,clue,r.language!=='en')),'Choose a clue that isn’t on the board.');
-    check(!hasClue(r,clue),'That clue has already been used. Try a different word.');
-    const remaining=goal(r,team)-r.found[team].length;
-    check(typeof a.count==='number'&&Number.isInteger(a.count)&&a.count>0&&a.count<=remaining,'Pick a number from 1 to '+remaining+'.');
-    t.clue=clue;t.count=a.count;rememberClue(r,clue);
+    const {clue,count}=validateClue(r,a,team);
+    // The active captain has priority. Never reveal a private queued word
+    // by refusing it as a duplicate before it has actually been played.
+    if(t.queued&&clueKey(r,t.queued.clue)===clueKey(r,clue))delete t.queued;
+    t.clue=clue;t.count=count;rememberClue(r,clue);
     if(local(r)){
       // Split the captain and guesser views and invalidate any late captain actions.
       t.id=crypto.randomUUID();r.handoff=true;
@@ -715,6 +745,7 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
   const revealed=[...history.flatMap(h=>picks(h.guesses,h.team)),...(end||!t?[]:picks(guesses,t.team))];
   return {
     packs:r.packs??(r.language==='en'?['en' as const]:defaultPacks),format:r.format??'text',
+    queued:!end&&giver&&t?.queued?.team===team?t.queued:undefined,
     viewer,watchToken:viewer?undefined:r.watchToken,
     canClaim:!viewer&&me!==r.owner&&hostVacant(r,now),
     keepsMatch:!viewer&&canContinue(r,me),

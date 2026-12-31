@@ -1276,3 +1276,56 @@ test('A new AI turn can select a verified alternative, syncs do not call the mod
   }
   assert.equal(attempts,4);
 });
+
+test('A trailing team can close a large gap with extra correct picks, without inflating the clue',()=>{
+  const red=['guitar','sword','onion','scarf','planet','mouse','clock','river','truck'];
+  const blue=['book','salt','shoe','bank'];
+  const board=()=>lateGame(red,blue,'tent',['bread','rug','violin','robot','leaf','tea','fee']);
+  const r=board();
+  actAs(r,1,'pass');
+  const v=view(r);
+  hidden(v);
+  assert.equal(v.turn.catchUp,5);
+  assert.equal(v.turn.count,r.turn.intended.length);
+  assert(v.turn.count+1<5);
+  for(const word of red.slice(0,5)){
+    assert.equal(r.turn.team,0);
+    actAs(r,0,'guess',{word});
+  }
+  assert.equal(r.turn.team,1);
+  assert.equal(r.history.at(-1).reason,'bonus');
+  assert.equal(r.turn.catchUp,undefined);
+  assert.equal(r.turn.linked,undefined);
+  for(const word of ['tent','bread','book',null]){
+    const x=board();
+    actAs(x,1,'pass');
+    for(const hit of red.slice(0,x.turn.count+1))actAs(x,0,'guess',{word:hit});
+    assert.equal(x.turn.team,0);
+    if(word)actAs(x,0,'guess',{word});else actAs(x,0,'pass');
+    if(word==='tent')assert.equal(x.winner,1);
+    else assert.equal(x.turn.team,1);
+    if(word==='book')assert.deepEqual(x.found[1],['book']);
+  }
+});
+
+test('Two or three rivals left or a repeatable winning run unlocks a finish for either trailing side',()=>{
+  for(const team of [0,1])for(const format of ['text','pictures'])for(const left of [2,3,4]){
+    tosses=[1-team];
+    const r=createRoom({action:'create',mode:'captain',name:'A',key:keys[0],format,level:'sharp'},0);
+    actAs(r,1,'join',{name:'B'});actAs(r,0,'team',{team:0});actAs(r,1,'team',{team:1});actAs(r,0,'start');
+    const own=words(team?r.whiteGroups:r.groups),rivals=words(team?r.groups:r.whiteGroups);
+    if(left===4){
+      r.turn.count=4;
+      for(const word of rivals.slice(0,5))actAs(r,1-team,'guess',{word});
+    }else{
+      r.found[1-team]=rivals.slice(left);
+      actAs(r,1-team,'pass');
+    }
+    const v=view(r,team);
+    hidden(v);
+    assert.equal(v.turn.count,own.length);
+    assert.equal(v.turn.linked??v.turn.count,r.turn.intended.length);
+    for(const word of own)actAs(r,team,'guess',{word});
+    assert.equal(r.winner,team);
+  }
+});

@@ -161,7 +161,7 @@ function Help({language}:{language:Language}){
     <p><b>Turn timer</b> gives a human captain the full time to send a clue. The clock resets when the clue arrives. Guessers share that second countdown, including the bonus guess. With AI captains, guessing starts immediately. At zero the turn ends. Passing a shared device pauses the clock.</p>
     <p>Tap either score to see both teams. All chat channels clear when a new game starts. <b>General</b> is open to everyone in the room. The two human captains share <b>Captains</b> chat. Two or more guessers on the same side get private <b>Team</b> chat. With an AI captain, both players on a two-person team can chat. Human captains can’t read Team chat.</p>
     <p>After the game, guests can mark themselves ready. The host can start the next game at any time with the same teams and settings.</p>
-    <p><b>One card left for your rivals?</b> The AI captain goes for the win. If one clue can’t cover every remaining card, “to win” shows your goal and “linked” shows how many match the clue. You can revisit earlier clues. A wrong guess still ends the turn.</p>
+    <p><b>Playing catch-up?</b> When you trail by three or more cards, your AI captain gives you enough guesses to draw level. If you’re behind and your rivals have three or fewer left or could finish by repeating their last turn, you can go for the win. If one clue can’t cover every remaining card, “to win” shows your goal and “linked” shows how many match the clue. Revisit earlier clues or stop at any time. A wrong guess still ends the turn.</p>
     <p><b>Giving clues?</b> Tap your highlighted words or pick a number. Use one word that isn’t on the board. Any of your team’s hidden words can score.</p>
     <p><a className="tech-link" href="/wordwave/docs/guide.html" target="_blank" rel="noopener noreferrer">Original Wordwave technical guide</a></p>
   </div>
@@ -398,7 +398,9 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
   const progress=step+' of '+t.count+' correct';
   const revisit=<button className="revisit" onClick={clues} aria-haspopup="dialog" title="See all clues">Revisit</button>;
   const bonusPrompt=canRevisit?<>Bonus guess · {revisit} or stop</>:'Bonus guess · Take one more or stop';
-  const finishPrompt=t.linked?<>{step?t.count-step+' left · ':''}{t.linked} linked{canRevisit&&<> · {revisit}</>}</>:null;
+  const extra=t.catchUp??(t.linked?t.count:0);
+  const finishPrompt=extra?<>{t.catchUp?extra-step+' to tie':step?extra-step+' left':'Go for the win'} · {step<(t.linked??t.count)?
+    (t.linked??t.count)+' linked':'Optional picks'}{canRevisit&&<> · {revisit}</>}</>:null;
   function browse(delta:number){
     if(zoom)setZoom({index:(zoom.index+delta+r.board.length)%r.board.length,step});
   }
@@ -450,7 +452,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         {last&&<p className={'highlight '+(last.reason==='black'?'fatal':'')}>{last.reason==='black'&&<Skull size={16}/>}<TurnSummary r={r} entry={last}/></p>}
         <NextGame r={r} busy={busy} send={send} review={clues}/></>:
         <><h1>{ask?'Give a clue':t.clue?<><span>{pretty(t.clue)}</span><b className={'count-pill'+(t.linked?' win-target':'')}>{t.count}{t.linked?' to win':''}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
-          <p className={bonus||t.linked?'bonus':''}>{(bonus||!!t.linked)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
+          <p className={bonus||extra?'bonus':''}>{(bonus||!!extra)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>
     <div className="board square" role="group" aria-label={visual?'5 by 5 picture board':'5 by 5 word board'}>
       {r.board.map((word,index)=>{

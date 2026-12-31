@@ -1664,3 +1664,46 @@ test('Queued selections must be valid and cannot survive a captain leaving',()=>
   assert(!r.turn.queued);
   assert(!view(r,1).queued);
 });
+
+test('Randomize balances everyone already joined, keeps seats and lets hosts reshuffle before starting',()=>{
+  for(const mode of ['captain','duo'])for(let n=2;n<=12;n++){
+    const r=createRoom({key:keys[0],name:'Host',action:'create',mode,capacity:12},0);
+    assert.throws(()=>actAs(r,0,'randomize'),/two players/);
+    for(let i=1;i<n;i++)actAs(r,i,'join',{name:'Player'+i});
+    actAs(r,1,'team',{team:0});
+    assert.throws(()=>actAs(r,1,'randomize'),/Only the host/);
+    for(let round=0;round<4;round++){
+      const before=r.players.map(p=>p.side);
+      actAs(r,0,'randomize');
+      assert.equal(r.owner,0);assert.equal(r.phase,'lobby');
+      assert.deepEqual(r.players.map(p=>p.key),keys.slice(0,n));
+      const sides=r.players.map(p=>p.side);
+      assert(sides.every(team=>team===0||team===1));
+      assert(Math.abs(sides.filter(side=>side===0).length-n/2)<=.5);
+      assert.notDeepEqual(sides,before);
+      if(n>2)assert.notDeepEqual(sides,before.map(side=>1-side));
+      if(mode==='duo')assert.deepEqual(r.leads.map(i=>sides[i]),[0,1]);
+      else assert.deepEqual(r.leads,[-1,-1]);
+    }
+    if(mode==='duo'&&n<4){assert.throws(()=>actAs(r,0,'start'),/at least two/);continue}
+    const captains=[...r.leads];
+    actAs(r,0,'start');
+    assert.deepEqual(r.leads,captains);
+    assert.throws(()=>actAs(r,0,'randomize'),/already started/);
+  }
+});
+
+test('Randomizing does not expose old team chat or reset general chat',()=>{
+  const r=teams(8);
+  actAs(r,0,'lobby');
+  chatAs(r,0,'room','hello everyone');
+  chatAs(r,0,'team','red only');
+  chatAs(r,1,'team','blue only');
+  actAs(r,0,'randomize');
+  for(let i=0;i<8;i++){
+    const v=view(r,i);
+    assert.equal(v.chat.room[0].text,'hello everyone');
+    if(v.team!==i%2)assert.deepEqual(v.chat.team,[]);
+    assert(!v.chat.team.some(line=>line.text===(v.team?'red only':'blue only')));
+  }
+});

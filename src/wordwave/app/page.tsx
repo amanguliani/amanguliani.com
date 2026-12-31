@@ -6,7 +6,7 @@ import {
   useState,useRef,useEffect,useCallback, type ReactNode,type FormEvent
 } from 'react';
 import {
-  Eye, Vibrate, VibrateOff, MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
+  Shuffle, Eye, Vibrate, VibrateOff, MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
   LoaderCircle, Lightbulb, History, LogIn, LogOut, Maximize, Minimize, Plus, RefreshCw,
   Send, Trophy, UserRound, UsersRound, Volume2, VolumeX, X, Zap, WifiOff
 } from 'lucide-react';
@@ -213,7 +213,12 @@ function Lobby({r,send,busy,copy,remove}:{copy:()=>void,remove:(n:number)=>void}
     <h1>Room lobby</h1>
     <Invite code={r.code} copy={copy}/>
     <div className="team-area">
-      <div className="team-heading"><h2>Choose a team</h2><span>{count} / {r.capacity} joined</span></div>
+      <div className="team-heading">
+        <h2>Choose a team</h2><span>{count} / {r.capacity} joined</span>
+        {host&&<button className="randomize-teams" disabled={busy||sameDevice}
+          title={sameDevice?'Waiting for another player':duo?'Shuffle everyone and pick two captains':'Shuffle everyone into balanced teams'}
+          onClick={()=>send({action:'randomize'})}><Shuffle/>Randomize teams</button>}
+      </div>
       <div className="team-grid">
         {['Red','Blue'].map((color,side)=>{
           const seats=players.filter(p=>p.team===side);
@@ -797,6 +802,7 @@ export default function Home(){
         if(m.format)chooseFormat(v.format);
         if(m.level){setLevel(v.level);save('wordwave.difficulty',v.level)}
       }
+      if(m.action==='randomize')setNotice(v.mode==='duo'?'Teams and captains randomized.':'Teams randomized.');
       if(m.action==='claimHost')setNotice('You’re now the host.');
       display(v);setModal(m.action==='shareView'?'viewer':m.action==='transfer'?'transfer':null);
     }catch(err){

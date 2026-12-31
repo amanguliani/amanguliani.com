@@ -324,3 +324,11 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
 .queue-row svg,.clue-queue .smallbtn svg{width:18px;height:18px}
 .clue-queue p{color:var(--gray);font-size:.9rem}
 .clue-queue .repeat-warning{display:block}
+
+.team-heading{flex-wrap:wrap;gap:8px 12px}
+.team-heading>span{margin-left:auto}
+.randomize-teams{padding:7px 12px;min-height:40px;gap:7px;background:#effaf6;color:var(--mint);border:1px solid #a7d7cd;border-radius:12px;font-weight:900;font-size:.94rem}
+.randomize-teams svg{width:17px;height:17px}
+.randomize-teams:disabled{opacity:.55}
+.randomize-teams:enabled:hover{background:#dcf5ed;border-color:var(--mint)}
+@media(max-width:540px){.randomize-teams{width:100%}}

@@ -1,3 +1,4 @@
+import {shuffle} from './deck.ts';
 import {isSelection,languageFor,defaultPacks,type CardFormat,type Pack} from './packs.ts';
 import {minPlayers,ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from './players.ts';
 import {conflicts,raceBoard,type Group,type RecentDeal} from './race.ts';
@@ -55,6 +56,29 @@ function resetLeads(r:Room,keep=false){
     const current=r.leads[side];
     if(keep&&r.players[current]?.side===side)return current;
     return r.players.findIndex(p=>p.side===side);
+  });
+}
+function randomizeTeams(r:Room){
+  check(r.players.length>=2,'At least two players need to join.');
+  // Shuffle seat numbers, keeping host rights, device transfers and chat
+  // identities attached to the same players. Either color can get the extra seat.
+  const seats=shuffle(r.players.map((_,i)=>i));
+  let first=Math.random()<.5?0:1;
+  const side=(i:number)=>(first+i)%2;
+  if(seats.length===2){
+    if(r.players[seats[0]].side===first&&r.players[seats[1]].side===1-first)first=1-first;
+  }else{
+    // Swapping colors alone would leave everyone with the same teammates.
+    const previous=r.players[seats[0]].side;
+    if(previous>=0&&seats.every((seat,i)=>r.players[seat].side===(previous+i)%2)){
+      [seats[0],seats[1]]=[seats[1],seats[0]];
+    }
+  }
+  r.leads=[-1,-1];
+  seats.forEach((seat,i)=>{
+    const team=side(i);
+    r.players[seat].side=team;
+    if(r.mode==='duo'&&i<2)r.leads[team]=seat;
   });
 }
 function configure(r:Room,a:Action){
@@ -543,7 +567,7 @@ export function act(r:Room,a:Action,now=Date.now()){
     r.chat.pairs=true;
   }
   // Compare actual people, not seat numbers, which may shift when someone leaves.
-  const before=['team','leader','remove','leave','settings','start','local','restart','lobby'].includes(a.action)
+  const before=['randomize','team','leader','remove','leave','settings','start','local','restart','lobby'].includes(a.action)
     ?privateGroups(r):null;
   const changed=applyAction(r,a,now);
   if(changed&&before)updateGroups(r,before);
@@ -624,7 +648,7 @@ function applyAction(r:Room,a:Action,now:number){
     r.players[seat].side=side;resetLeads(r,true);return true;
   }
   const host=seat===r.owner;
-  if(['start','settings','local','lobby','restart','remove','leader'].includes(a.action)){
+  if(['randomize','start','settings','local','lobby','restart','remove','leader'].includes(a.action)){
     check(host,'Only the host can do that.');
     if(a.action==='lobby'){
       check(!r.solo,'Exit practice to create a room.');
@@ -638,6 +662,7 @@ function applyAction(r:Room,a:Action,now:number){
       start(r,now);return true;
     }
     check(r.phase==='lobby','This game has already started.');
+    if(a.action==='randomize'){randomizeTeams(r);return true}
     if(a.action==='remove'){
       check(typeof a.seat==='number'&&a.seat!==seat&&r.players[a.seat]?.name===a.name,'Check the player list.');
       remove(r,a.seat);return true;

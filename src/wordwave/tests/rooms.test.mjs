@@ -1522,3 +1522,57 @@ test('Watching a one-device handoff or a solo captain never reveals their key',(
     assert(!v.handoff&&!v.giver&&v.viewer);hidden(v);
   }
 });
+
+const reactAs=(r,i,channel,seq,reaction,active=true,overrides={})=>{
+  const v=view(r,i);
+  return actAs(r,i,'react',{channel,seq,reaction,active,team:v.team,gameNumber:v.gameNumber,chatEpoch:v.chat.epoch,...overrides});
+};
+
+test('Reaction counts sync without a new message, author IDs or duplicate votes',async()=>{
+  const {code}=await call(0,'create',{mode:'captain',capacity:3});
+  for(const i of [1,2])await call(i,'join',{code});
+  const shared={code,channel:'room',gameNumber:0};
+  const before=await call(0,'chat',{...shared,message:'close one'});
+  const reaction={...shared,seq:1,reaction:'😂',active:true};
+  await Promise.all([1,2].map(i=>call(i,'react',reaction)));
+  const after=await call(0,'sync',{code});
+  assert(!incomingChat(before,after));
+  assert.equal(after.chat.room.length,1);
+  assert.deepEqual(after.chat.room[0].reactions,[{emoji:'😂',count:2,mine:false}]);
+  const duplicate=await call(1,'react',reaction);
+  assert.deepEqual(duplicate.chat.room[0].reactions,[{emoji:'😂',count:2,mine:true}]);
+  const {row:{state}}=await rooms.read(code);
+  for(const player of state.players)assert(!JSON.stringify(after).includes(player.author));
+  const {transfer}=await call(1,'transfer',{code});
+  const moved=await call(3,'redeem',{code,token:transfer.token});
+  assert(moved.chat.room[0].reactions[0].mine);
+  await call(3,'react',{...reaction,active:false});
+  const cleared=await call(2,'react',{...reaction,active:false});
+  assert.deepEqual(cleared.chat.room[0].reactions,[]);
+  await call(0,'react',{...reaction,reaction:'wrong'},400);
+  await call(0,'react',{...reaction,seq:999},409);
+  await call(0,'react',{...reaction,key:before.watchToken},403);
+});
+
+test('Private reactions respect the audience, membership cutoffs, retention and game resets',()=>{
+  const r=teams(8,'duo');
+  chatAs(r,1,'team','red only');
+  chatAs(r,0,'captains','captains only');
+  reactAs(r,2,'team',1,'🔥');reactAs(r,4,'captains',1,'❤️');
+  assert.equal(view(r,1).chat.team[0].reactions[0].emoji,'🔥');
+  assert.equal(view(r,0).chat.captains[0].reactions[0].emoji,'❤️');
+  assert(!JSON.stringify(view(r,5)).includes('🔥'));
+  assert.throws(()=>reactAs(r,0,'team',1,'😂'),/guessers/);
+  assert.throws(()=>reactAs(r,1,'captains',1,'😂'),/captains/);
+  const old=view(r,2);
+  actAs(r,0,'lobby');actAs(r,0,'leader',{seat:1});
+  assert.throws(()=>reactAs(r,0,'team',1,'👍'),/available/);
+  assert.throws(()=>reactAs(r,1,'captains',1,'👍'),/available/);
+  assert.throws(()=>reactAs(r,2,'team',1,'👍',true,{chatEpoch:old.chat.epoch}),/changed/);
+  actAs(r,0,'start');
+  chatAs(r,2,'team','new game');
+  assert.throws(()=>reactAs(r,2,'team',1,'👍',true,{gameNumber:old.gameNumber}),/game changed/);
+  assert.deepEqual(view(r,2).chat.team[0].reactions,[]);
+  for(let i=0;i<chatLimit;i++)chatAs(r,2,'team','newer');
+  assert.throws(()=>reactAs(r,2,'team',1,'👍'),/available/);
+});

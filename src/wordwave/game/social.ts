@@ -6,7 +6,10 @@ export const chatLength=280;
 export const chatLimit=60;
 export type Channel='room'|'team'|'captains';
 export type PrivateStream='red'|'blue'|'captains';
+export const reactionChoices=['👍','❤️','😂','😮','👏','🔥'] as const;
+export type Reaction=typeof reactionChoices[number];
 export type ChatLine={
+  reactions?:Partial<Record<Reaction,string[]>>,
   seq:number,sentAt:number,name:string,side:number,captain:boolean,text:string,author:string
 };
 // Legacy red/blue messages included captains and belong to neither new audience.

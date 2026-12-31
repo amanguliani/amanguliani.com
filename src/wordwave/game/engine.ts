@@ -8,7 +8,7 @@ import {textHint,connected,clueConnection} from './associations.ts';
 import {depicts,sceneTags} from './pictures.ts';
 import {closingHint} from './finish.ts';
 
-import {chatLength,chatLimit,defaultTimer,validTimer,type Channel,type PrivateStream,type ChatLine,type Streams} from './social.ts';
+import {reactionChoices,type Reaction,chatLength,chatLimit,defaultTimer,validTimer,type Channel,type PrivateStream,type ChatLine,type Streams} from './social.ts';
 
 type Person={key:string,transfer?:{token:string,expires:number},name:string,seen:number,side:number,privateSince?:number,author?:string,readyNext?:boolean};
 type Match='captain'|'bot'|'duo';
@@ -29,6 +29,7 @@ export type Room={
   board:string[],black?:string,winner?:number,groups:Group[],whiteGroups?:Group[],handoff?:boolean,turn:Turn|null,history:Recap[],found:string[][],missed:string[][]
 };
 export type Action={
+  seq?:number,reaction?:Reaction,active?:boolean,
   recentCards?:string[][],
   token?:string,gameNumber?:number,
   timer?:number,channel?:Channel,chatEpoch?:number,message?:string,readyNext?:boolean,
@@ -464,8 +465,6 @@ function post(r:Room,a:Action,seat:number,now:number){
   check(a.gameNumber===(r.gameNumber??0),'The game changed. Refresh the room before sending.',409);
   check(a.channel==='room'||a.channel==='team'||a.channel==='captains','Choose a chat channel.');
   const p=r.players[seat];
-  const text=typeof a.message==='string'?a.message.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').trim():'';
-  check(text.length>0&&text.length<=chatLength,'Write a message of up to '+chatLength+' characters.');
   const chat=r.chat??={room:[],pairs:true};
   let list=chat.room;
   if(a.channel!=='room'){
@@ -477,6 +476,21 @@ function post(r:Room,a:Action,seat:number,now:number){
     check(a.team===p.side&&a.chatEpoch===thread.epoch,'The chat members changed. Reopen chat before sending.',409);
     list=thread.lines;
   }
+  if(a.action==='react'){
+    const emoji=a.reaction;
+    check(emoji&&reactionChoices.includes(emoji)&&typeof a.active==='boolean','Choose a reaction.');
+    const line=list.find(m=>m.seq===a.seq);
+    check(line&&(a.channel==='room'||line.seq>(p.privateSince??0)),'Message no longer available.',409);
+    // A stable author follows a device transfer, never a reused seat.
+    const author=p.author??=crypto.randomUUID();
+    const reactions=line.reactions??={};
+    const people=new Set(reactions[emoji]);
+    if(a.active)people.add(author);else people.delete(author);
+    if(people.size)reactions[emoji]=[...people];else delete reactions[emoji];
+    return;
+  }
+  const text=typeof a.message==='string'?a.message.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').trim():'';
+  check(text.length>0&&text.length<=chatLength,'Write a message of up to '+chatLength+' characters.');
   p.author??=crypto.randomUUID();
   list.push({seq:(list.at(-1)?.seq??0)+1,sentAt:now,text,name:p.name,author:p.author,
     side:p.side,captain:r.mode==='duo'&&r.leads[p.side]===seat});
@@ -485,7 +499,13 @@ function post(r:Room,a:Action,seat:number,now:number){
 function visibleChat(r:Room,me:number){
   if(me<0)return {access:null,epoch:0,room:[],team:[],captains:[]};
   const p=r.players[me];
-  const clean=({author,...line}:ChatLine)=>({...line,mine:author===p.author});
+  const clean=({author,reactions,...line}:ChatLine)=>({
+    ...line,mine:author===p.author,
+    reactions:reactionChoices.flatMap(emoji=>{
+      const people=reactions?.[emoji];
+      return people?.length?[{emoji,count:people.length,mine:!!p.author&&people.includes(p.author)}]:[];
+    })
+  });
   const stream=privateStream(r,p);
   const thread=stream?r.chat?.private?.[stream]:undefined;
   const messages=(thread?.lines??[]).filter(m=>m.seq>(p.privateSince??0)).map(clean);
@@ -569,7 +589,7 @@ function applyAction(r:Room,a:Action,now:number){
     return true;
   }
   if(a.action==='leave'){remove(r,seat);return true}
-  if(a.action==='chat'){post(r,a,seat,now);advance(r,now);return true}
+  if(a.action==='chat'||a.action==='react'){post(r,a,seat,now);advance(r,now);return true}
   if(a.action==='nextReady'){
     check(r.phase==='end'&&r.turn?.id===a.id&&typeof a.readyNext==='boolean','Check the current game.');
     r.players[seat].readyNext=a.readyNext;return true;

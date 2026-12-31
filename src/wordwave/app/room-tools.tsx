@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useLayoutEffect,useRef,useState,type FormEvent} from 'react';
-import {Lightbulb,ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound} from 'lucide-react';
-import {timers,chatLength,type Channel} from '../game/social';
+import {SmilePlus,Lightbulb,ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound} from 'lucide-react';
+import {timers,chatLength,reactionChoices,type Reaction,type Channel} from '../game/social';
 import type {View,Action} from '../game/engine';
 
 const timeLabel=(sec:number)=>Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
@@ -56,12 +56,15 @@ export function NextGame({r,busy,send,review}:{r:View,busy:boolean,send:SendMove
 }
 
 const messageTime=(at:number)=>new Date(at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
-type SendChat=(channel:Channel,text:string)=>Promise<void>;
+export type ChatUpdate={action:'chat',message:string}|{action:'react',seq:number,reaction:Reaction,active:boolean};
+type SendChat=(channel:Channel,update:ChatUpdate)=>Promise<void>;
 export function Chat({r,post}:{r:View,post:SendChat}){
   const [expanded,setExpanded]=useState(false);
   const [channel,setChannel]=useState<Channel>('room');
   const [drafts,setDrafts]=useState({room:'',team:'',captains:''});
   const [sending,setSending]=useState(false),[error,setError]=useState('');
+  const [picker,setPicker]=useState<number|null>(null);
+  const [reacting,setReacting]=useState(false);
   const [seen,setSeen]=useState({room:0,team:0,captains:0});
   const list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
   const [visible,setVisible]=useState(false);
@@ -81,6 +84,29 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     'Team chat opens when your side has at least two guessers.';
   const messages=r.chat[channel],last=messages.at(-1);
   const unread=(key:Channel)=>r.chat[key].filter(m=>!m.mine&&m.seq>seen[key]).length;
+  const reactionRows=messages.map(m=>m.reactions.length).join(',');
+  useEffect(()=>{
+    if(picker===null)return;
+    function close(e:PointerEvent){
+      if(!(e.target as Element).closest('.reaction-picker,.add-reaction'))setPicker(null);
+    }
+    document.addEventListener('pointerdown',close);
+    return ()=>document.removeEventListener('pointerdown',close);
+  },[picker]);
+  useLayoutEffect(()=>{
+    const el=list.current;
+    const menu=el?.querySelector('.reaction-picker');
+    if(!el||!menu)return;
+    const offset=menu.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom;
+    if(offset>0)el.scrollTop+=offset;
+  },[picker]);
+  async function react(seq:number,reaction:Reaction,mine:boolean){
+    if(reacting)return;
+    setReacting(true);setPicker(null);setError('');
+    try{await post(channel,{action:'react',seq,reaction,active:!mine})}
+    catch(e){setError(e instanceof Error?e.message:'Reaction could not be saved.')}
+    finally{setReacting(false)}
+  }
   function latest(){
     const el=list.current;
     if(el)el.scrollTop=el.scrollHeight;
@@ -97,18 +123,18 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     return ()=>observer.disconnect();
   },[following,expanded,channel]);
   useLayoutEffect(()=>{
-    if(!visible||!following||!last)return;
+    if(!visible||!following||!last||(picker!==null&&picker!==last.seq))return;
     const el=list.current!;
     el.scrollTop=el.scrollHeight;
     setSeen(old=>old[channel]===last.seq?old:{...old,[channel]:last.seq});
-  },[visible,following,channel,last?.seq]);
+  },[visible,following,channel,last?.seq,reactionRows,picker]);
   async function submit(event:FormEvent){
     event.preventDefault();
     const message=drafts[channel].trim();
     if(!message||sending)return;
     setSending(true);setError('');
     try{
-      await post(channel,message);
+      await post(channel,{action:'chat',message});
       latest();
       setDrafts(old=>old[channel]===drafts[channel]?{...old,[channel]:''}:old);
       input.current?.focus();
@@ -124,7 +150,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
           {r.phase==='round'&&<><span className="chat-team">{r.turn?.team===0?'Red':'Blue'} turn</span><TurnClock r={r}/></>}
 
         </div>
-        <button className="chat-toggle" aria-expanded={expanded} onClick={()=>{setExpanded(!expanded);setFollowing(true)}}>
+        <button className="chat-toggle" aria-expanded={expanded} onClick={()=>{setPicker(null);setExpanded(!expanded);setFollowing(true)}}>
           <MessageCircle/> {expanded?'Minimize chat':labels[channel]}
           <span>{!expanded&&last?(last.mine?'You':last.name)+': '+last.text:''}</span>
           {badge(channels.reduce((sum,key)=>sum+(expanded&&channel===key?0:unread(key)),0))}<ChevronDown/>
@@ -132,7 +158,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
         <div className="segments chat-tabs" role="group" aria-label="Chat channels">
           {channels.map(key=>
             <button key={key} type="button" aria-pressed={key===channel}
-              onClick={()=>{setChannel(key);setFollowing(true);setError('')}}>
+              onClick={()=>{setPicker(null);setChannel(key);setFollowing(true);setError('')}}>
               {key==='room'?<UsersRound/>:key==='captains'?<Crown/>:<LockKeyhole/>}{labels[key]}{badge(unread(key))}
             </button>)}
         </div>
@@ -150,7 +176,25 @@ export function Chat({r,post}:{r:View,post:SendChat}){
                 <b className={m.side===0?'red-ink':m.side===1?'blue-ink':''}>{m.captain&&<Crown aria-label="Captain"/>}{m.mine?'You':m.name}</b>
                 <time dateTime={new Date(m.sentAt).toISOString()}>{messageTime(m.sentAt)}</time>
               </div>
-              <div className="bubble" dir="auto">{m.text}</div>
+              <div className="message-body" onKeyDown={e=>{
+                if(e.key==='Escape'){setPicker(null);e.currentTarget.querySelector('button')?.focus()}
+              }}>
+                <div className="bubble" dir="auto">{m.text}</div>
+                <button className="add-reaction" type="button" title="Add reaction" aria-label={'React to '+(m.mine?'your':m.name+'’s')+' message'}
+                  aria-expanded={picker===m.seq} onClick={()=>setPicker(picker===m.seq?null:m.seq)}><SmilePlus/></button>
+                {picker===m.seq&&<div className="reaction-picker" role="group" aria-label="Choose a reaction">
+                  {reactionChoices.map(emoji=>{
+                    const mine=!!m.reactions.find(item=>item.emoji===emoji)?.mine;
+                    return <button key={emoji} type="button" disabled={reacting} aria-pressed={mine}
+                      aria-label={(mine?'Remove ':'React with ')+emoji} onClick={()=>react(m.seq,emoji,mine)}>{emoji}</button>;
+                  })}
+                </div>}
+              </div>
+              {!!m.reactions.length&&<div className="reaction-counts">
+                {m.reactions.map(({emoji,count,mine})=><button type="button" key={emoji} aria-pressed={mine}
+                  disabled={reacting} title={(mine?'Remove ':'Add ')+emoji}
+                  onClick={()=>react(m.seq,emoji,mine)}>{emoji} <b>{count}</b></button>)}
+              </div>}
             </div>)}
           </div>
           {!following&&<button type="button" className="jump-latest" onClick={latest}>

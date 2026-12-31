@@ -11,7 +11,7 @@ import {
   Send, Trophy, UserRound, UsersRound, Volume2, VolumeX, X, Zap, WifiOff
 } from 'lucide-react';
 import {clueLog} from '../game/clue-log';
-import {Chat,NextGame,Roster,pickedBy,TimerChoice,TurnClock} from './room-tools';
+import {type ChatUpdate,Chat,NextGame,Roster,pickedBy,TimerChoice,TurnClock} from './room-tools';
 import {defaultTimer,validTimer,type Channel} from '../game/social';
 import {DeckArt, Mascot, Logo} from './scenery';
 import type {Language} from '../game/hindi';
@@ -346,7 +346,7 @@ function ClueForm({r,send,busy,count,setCount}:RoomProps & {count:number,setCoun
   const [typed,setTyped]=useState('');
   const repeated=!!typed.trim()&&r.history.some(h=>h.clue===typed.trim().toLowerCase());
   return <>
-    <form className="give" onSubmit={e=>{e.preventDefault();void send({action:'clue',clue:typed,count})}}>
+    <form className="give" aria-label="Give a clue" onSubmit={e=>{e.preventDefault();void send({action:'clue',clue:typed,count})}}>
       <input aria-label="One-word clue" placeholder="One-word clue" autoComplete="off" autoCapitalize="none" spellCheck={false}
         maxLength={24} value={typed} onChange={e=>setTyped(e.target.value)}/>
       <div className="number">
@@ -355,7 +355,7 @@ function ClueForm({r,send,busy,count,setCount}:RoomProps & {count:number,setCoun
         </select>
         <ChevronDown size={16}/>
       </div>
-      <button className="button primary" disabled={busy||repeated||!typed.trim()}><Send size={18}/>Send<span> clue</span></button>
+      <button className="button primary" disabled={busy||repeated||!typed.trim()}><Lightbulb size={18}/>Give clue</button>
     </form>
     {repeated&&<span role="alert" className="repeat-warning">That clue has already been used. Try another word.</span>}
     {hint&&<button className="textbtn exampleClue" disabled={busy} onClick={()=>{setTyped(pretty(hint.clue));setCount(hint.count)}}><Zap size={16}/>Try a suggested clue</button>}
@@ -443,7 +443,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         <button title="Turn history" aria-label="Turn history" aria-haspopup="dialog" onClick={history}><History/><span>History</span></button>
       </div>
     </div>
-    <div className="stage" aria-live="polite" aria-atomic="true">
+    <div className={ask?'stage giving-clue':'stage'} aria-live={ask?'off':'polite'} aria-atomic="true">
       {!end&&<div className="captain-caption">{captain?<Bot/>:ask?<Crown/>:<UsersRound/>}
         {captain?'AI Captain · ':''}{active}{!r.history.length&&!step?(active==='You'?' start':' starts'):ask?' · Captain':t.clue?' to guess':' · Captain’s turn'}
         <TurnClock r={r}/>
@@ -451,7 +451,9 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
       {end?<><h1><Trophy className="gold"/>{winningTeam==='You'?'You win!':winningTeam+' wins!'}</h1>
         {last&&<p className={'highlight '+(last.reason==='black'?'fatal':'')}>{last.reason==='black'&&<Skull size={16}/>}<TurnSummary r={r} entry={last}/></p>}
         {!r.viewer&&<NextGame r={r} busy={busy} send={send} review={clues}/>}</>:
-        <><h1>{ask?'Give a clue':t.clue?<><span>{pretty(t.clue)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
+        ask?<><ClueForm r={r} send={send} busy={busy} count={count} setCount={manualCount}/>
+          <p aria-live="polite">{advice}</p></>:
+        <><h1>{t.clue?<><span>{pretty(t.clue)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
           <p className={bonus||extra?'bonus':''}>{(bonus||!!extra)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>
     <div className="board square" role="group" aria-label={visual?'5 by 5 picture board':'5 by 5 word board'}>
@@ -489,11 +491,11 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
           <button className="smallbtn" onClick={()=>setZoom(null)}>Back to board</button>}
       </div>
     </Dialog>}
-    <div className="playbar">
+    {!ask&&<div className="playbar">
       {end?<>
         {host&&r.solo&&<button className="textbtn" disabled={busy} onClick={()=>send({action:'restart',role:giver?'guess':'give'})}>{giver?'Try guessing':'Try giving clues'}</button>}
         {host&&!r.solo&&<button className="textbtn" onClick={()=>send({action:'lobby'})}>Back to lobby</button>}
-      </>:ask?<ClueForm r={r} send={send} busy={busy} count={count} setCount={manualCount}/>:
+      </>:
         guess?<div className="guess-actions">
           <span aria-live="polite">{step?<><Check/> {pretty(lastGuess!.word)} · +1</>:last?<TurnSummary r={r} entry={last}/>:r.goal+(visual?' pictures to find':' words to find')}</span>
           <button className="smallbtn" disabled={busy} onClick={()=>send({action:'pass',step})}>End turn</button>
@@ -504,7 +506,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
           </span>
           {t.computer&&host&&<button className="smallbtn" disabled={busy} onClick={()=>send({action:'skip'})}>Skip ahead</button>}
         </div>}
-    </div>
+    </div>}
     {r.shared&&giver&&!end&&<div className="key-guide"><span className={r.team?'blue-ink':'red-ink'}>Your {visual?'pictures':'words'} · {r.team?'Blue':'Red'}</span><span className={r.team?'red-ink':'blue-ink'}>Rival · {r.team?'Red':'Blue'}</span><span><Skull size={15}/> Instant loss</span></div>}
     {host&&!r.solo&&r.players.length===1&&!end&&<button className="textbtn backlobby" onClick={openLobby}>Back to lobby</button>}
   </section>
@@ -770,9 +772,9 @@ export default function Home(){
       else setError(err instanceof Error?err.message:'Try again.')
     }finally{lock.current=false;setBusy(false)}
   };
-  async function postChat(audience:Channel,message:string){
+  async function postChat(audience:Channel,update:ChatUpdate){
     const session=channel.current;
-    const next=await request({...session,action:'chat',gameNumber:r?.gameNumber,channel:audience,team:r?.team,chatEpoch:r?.chat.epoch,message});
+    const next=await request({...session,...update,gameNumber:r?.gameNumber,channel:audience,team:r?.team,chatEpoch:r?.chat.epoch});
     if(session===channel.current)display(next);
   }
   function startSolo(role:'guess'|'give',deck=packs,difficulty=level,nick=name,style=format,seconds=practiceTimer){

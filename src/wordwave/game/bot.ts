@@ -58,7 +58,7 @@ const families=[
 ].map(group=>new Set(group.split(' ')));
 
 // Only the submitted clue and public cards are available to the robot.
-export function rankCards(clue:string,board:string[],level:Level,random=Math.random,visual=false) {
+function cardScores(clue:string,board:string[],level:Level,random=Math.random,visual=false) {
   const hindi=board.some(w=>hindiCards.has(w)||/[\u0900-\u097f]/.test(w));
   const concept=hindi?hindiKeyword(clue):clue;
   const idea=infer(concept);
@@ -98,6 +98,11 @@ export function rankCards(clue:string,board:string[],level:Level,random=Math.ran
     const jitter=(random()-.5)*(level==='sharp'?.025:level==='easy'?.45:hindi?.38:.29);
     return {word,score:cosine+jitter+(association.get(word)??0)};
   });
+  return scores;
+}
+
+export function rankCards(clue:string,board:string[],level:Level,random=Math.random,visual=false) {
+  const scores=cardScores(clue,board,level,random,visual);
   scores.sort((a,b)=>b.score-a.score);
   return scores.map(item=>item.word);
 }
@@ -141,10 +146,10 @@ export const embedding=vector;
 export function clueVectors(){
   return vectors??=cluePool.map(word=>({word,v:vector(word)}));
 }
-export function newAssociation(targets:string[],others:string[],black:string|undefined,mixed:boolean,legal:(s:string)=>boolean){
+export function newAssociation(targets:string[],others:string[],black:string|undefined,mixed:boolean,legal:(s:string)=>boolean,rivals:Set<string>){
   const vectors=clueVectors();
   const encode=(word:string)=>vector(mixed?hindiKeyword(word):word);
-  const own=targets.map(encode),rest=others.map(encode),danger=black?encode(black):null;
+  const own=targets.map(encode),rest=others.map(encode);
   const linked=new Map<string,Set<number>>();
   const connect=(row:string[])=>{
     for(let i=0;i<targets.length;i++)if(row.includes(targets[i])){
@@ -162,7 +167,7 @@ export function newAssociation(targets:string[],others:string[],black:string|und
     const near=linked.get(word);
     const scores=own.map((a,i)=>similarity(a,v)+(near?.has(i) ? .19 : 0));
     const values=[...scores].sort((a,b)=>b-a);
-    const risk=Math.max(.1,...rest.map(a=>similarity(a,v)),1.4*similarity(danger,v));
+    const risk=Math.max(.1,...rest.map((a,i)=>similarity(a,v)*(others[i]===black?1.8:rivals.has(others[i])?1.3:1)));
     const score=values[0]-.68*risk+.18*Math.max(0,(values[1]??0)-risk);
     if(score>best&&legal(word)){
       clue=word;best=score;
@@ -192,4 +197,18 @@ export function clueQuality(targets:string[],others:string[],black:string|undefi
     }
     return weakest-risk-(used.has(clue)?.3:0);
   };
+}
+
+// Preview a guess without jitter. Compare the weakest intended card with
+// every live distractor, requiring more separation for costlier mistakes.
+export function clueRisk(clue:string,intended:string[],others:string[],black:string|undefined,rivals:Set<string>,visual:boolean){
+  const scores=cardScores(clue,[...intended,...others],'sharp',()=>.5,visual);
+  const weakest=Math.min(...scores.slice(0,intended.length).map(item=>item.score));
+  let risk=0;
+  for(const {word,score} of scores.slice(intended.length)){
+    const margin=word===black?.36:rivals.has(word)?.24:.16;
+    const cost=word===black?6:rivals.has(word)?3:1.5;
+    risk=Math.max(risk,cost*Math.min(1,(score+margin-weakest)/margin));
+  }
+  return risk;
 }

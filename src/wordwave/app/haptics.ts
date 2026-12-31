@@ -1,6 +1,7 @@
 import type { View } from '../game/engine.ts'
 
 const patterns = {
+  chat: [20, 40, 45],
   clue: [35, 55, 35],
   correct: [20],
   turn: [95],
@@ -32,4 +33,18 @@ export function vibrate(event: keyof typeof patterns | 'off') {
   } catch {
     // Device policy may block feedback. Gameplay should still continue.
   }
+}
+
+// Compare each visible stream independently. A new seat or private audience
+// may expose old lines, and a new game restarts the sequence numbers.
+export function incomingChat(previous: View, next: View) {
+  if (previous.code !== next.code || previous.gameNumber !== next.gameNumber ||
+      previous.me !== next.me || next.revision <= previous.revision) return false
+  const fresh = (key: 'room' | 'team' | 'captains') => {
+    const last = previous.chat[key].at(-1)?.seq ?? 0
+    return next.chat[key].some(line => !line.mine && line.seq > last)
+  }
+  const {access, epoch} = next.chat
+  return fresh('room') || (access !== null && access === previous.chat.access &&
+    epoch === previous.chat.epoch && next.team === previous.team && fresh(access))
 }

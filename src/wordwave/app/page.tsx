@@ -1,5 +1,5 @@
 import './globals.css';
-import {hapticEvent,vibrate} from './haptics';
+import {hapticEvent,incomingChat,vibrate} from './haptics';
 import './welcome.css';
 import './room-tools.css';
 import {
@@ -566,25 +566,50 @@ export default function Home(){
     current=useRef<View|null>(null), audio=useRef(true);
   const open=(m:Modal)=>{if(m==='create')setMode(capacity<4?'captain':null);setModal(m);setError('')};
   const close=()=>{if(!lock.current){open(null);if(!r&&window.location.search.includes('room='))window.history.replaceState({},'',window.location.pathname)}};
-  const beep=useCallback((success=false,hits=0)=>{
+  // A restored room may receive messages before the first user gesture.
+  // Unlock audio on interaction without queuing earlier notifications.
+  const unlockAudio=useCallback(()=>{
     if(!audio.current||!window.AudioContext)return;
     try{
       const ac=ctx.current??(ctx.current=new AudioContext());
-      if(ac.state==='suspended')void ac.resume();
+      if(ac.state==='suspended')void ac.resume().catch(()=>{});
+    }catch{}
+  },[]);
+  const beep=useCallback((success=false,hits=0,chat=false)=>{
+    if(!audio.current||!window.AudioContext)return;
+    try{
+      if(!chat)unlockAudio();
+      const ac=ctx.current;
+      if(!ac||(chat&&ac.state!=='running'))return;
+      if(chat){
+        const time=ac.currentTime;
+        for(const [delay,hz] of [[0,880],[.085,1175]]){
+          const osc=ac.createOscillator(),gain=ac.createGain(),start=time+delay;
+          osc.frequency.value=hz;
+          gain.gain.setValueAtTime(0,start);
+          gain.gain.linearRampToValueAtTime(.04,start+.008);
+          gain.gain.exponentialRampToValueAtTime(.0001,start+.18);
+          osc.connect(gain);gain.connect(ac.destination);osc.start(start);osc.stop(start+.19);
+        }
+        return;
+      }
       const osc=ac.createOscillator(),gain=ac.createGain(),time=ac.currentTime;
       osc.type='sine';osc.frequency.setValueAtTime(success?430+Math.min(hits,5)*44:350,time);
       osc.frequency.exponentialRampToValueAtTime(success?820+Math.min(hits,5)*64:175,time+(success?.14:.06));
       gain.gain.setValueAtTime(.055,time);gain.gain.exponentialRampToValueAtTime(.0001,time+(success?.28:.11));
       osc.connect(gain);gain.connect(ac.destination);osc.start(time);osc.stop(time+.3);
     }catch{}
-  },[]);
+  },[unlockAudio]);
   const display=useCallback((v:View)=>{
     const prev=current.current;
     if(prev&&prev.code===v.code&&(prev.revision>v.revision||(prev.revision===v.revision&&prev.serverNow>v.serverNow)))return;
     if(prev&&prev.code===v.code){
+      const chat=!document.hidden&&incomingChat(prev,v);
+      if(chat)beep(false,0,true);
       if(hapticsEnabled.current){
         const event=hapticEvent(prev,v);
         if(event)vibrate(event);
+        else if(chat)vibrate('chat');
       }
       if(v.gameNumber>prev.gameNumber&&v.phase==='round'){
         setModal(m=>m==='history'||m==='clues'?null:m);
@@ -755,8 +780,9 @@ export default function Home(){
   const resume=<button type="button" className="textbtn resume-seat" disabled={busy}
     onClick={()=>{setPass('');open('resume')}}><MonitorSmartphone/>Resume from another device</button>;
   const alert=error?<p className="error" role="alert">{error}</p>:null;
-  return <main className={r?'game':'home'} onClickCapture={e=>{
-    if((e.target as HTMLElement).closest('button:not(:disabled):not(.sound):not(.haptics):not(.card)'))beep()
+  return <main className={r?'game':'home'} onKeyDownCapture={unlockAudio} onClickCapture={e=>{
+    unlockAudio();
+    if((e.target as HTMLElement).closest('button:not(:disabled):not(.sound):not(.haptics):not(.card):not(.compose button)'))beep()
   }}>
     <header>
       {!r?<Logo/>:<><button className="utility" onClick={()=>open('leave')}><LogOut size={18}/>Leave</button><Logo mini/></>}

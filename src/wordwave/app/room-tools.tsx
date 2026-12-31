@@ -64,6 +64,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
   const [sending,setSending]=useState(false),[error,setError]=useState('');
   const [seen,setSeen]=useState({room:0,team:0,captains:0});
   const list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
+  const [visible,setVisible]=useState(false);
   const [following,setFollowing]=useState(true);
   const teamName=r.team===0?'Red':'Blue';
   const channels:Channel[]=r.chat.access?['room',r.chat.access]:['room'];
@@ -88,7 +89,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
   useLayoutEffect(()=>{
     if(!following)return;
     const el=list.current!;
-    const pin=()=>{el.scrollTop=el.scrollHeight};
+    const pin=()=>{setVisible(el.clientHeight>0);el.scrollTop=el.scrollHeight};
     pin();
     // Track the mobile keyboard, expanded panel and desktop resizes.
     const observer=new ResizeObserver(pin);
@@ -96,11 +97,11 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     return ()=>observer.disconnect();
   },[following,expanded,channel]);
   useLayoutEffect(()=>{
-    if(!following||!last)return;
+    if(!visible||!following||!last)return;
     const el=list.current!;
     el.scrollTop=el.scrollHeight;
     setSeen(old=>old[channel]===last.seq?old:{...old,[channel]:last.seq});
-  },[following,channel,last?.seq]);
+  },[visible,following,channel,last?.seq]);
   async function submit(event:FormEvent){
     event.preventDefault();
     const message=drafts[channel].trim();
@@ -126,7 +127,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
         <button className="chat-toggle" aria-expanded={expanded} onClick={()=>{setExpanded(!expanded);setFollowing(true)}}>
           <MessageCircle/> {expanded?'Minimize chat':labels[channel]}
           <span>{!expanded&&last?(last.mine?'You':last.name)+': '+last.text:''}</span>
-          {badge(channels.reduce((sum,key)=>sum+(channel===key?0:unread(key)),0))}<ChevronDown/>
+          {badge(channels.reduce((sum,key)=>sum+(expanded&&channel===key?0:unread(key)),0))}<ChevronDown/>
         </button>
         <div className="segments chat-tabs" role="group" aria-label="Chat channels">
           {channels.map(key=>

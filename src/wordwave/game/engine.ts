@@ -2,7 +2,7 @@ import {isSelection,languageFor,defaultPacks,type CardFormat,type Pack} from './
 import {minPlayers,ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from './players.ts';
 import {conflicts,raceBoard,type Group,type RecentDeal} from './race.ts';
 import {canonicalHindi,type Language} from './hindi.ts';
-import {rankCards,newAssociation,pictureHint,clueQuality} from './bot.ts';
+import {rankCards,clueRisk,newAssociation,pictureHint,clueQuality} from './bot.ts';
 import {isLevel,type Level} from './difficulty.ts';
 import {textHint,connected,clueConnection} from './associations.ts';
 import {depicts} from './pictures.ts';
@@ -130,29 +130,45 @@ function hint(r:Room,team:number){
   const remaining=targets(r,team).filter(w=>!played(r,team,w));
   const legal=(word:string)=>!used.has(clueKey(r,word))&&!r.board.some(w=>conflicts(w,word,r.language!=='en'));
   const other=r.board.filter(w=>!remaining.includes(w)&&!played(r,team,w));
+  const visual=r.format==='pictures';
+  const matches=visual?depicts:connected;
   // Recount after every pick, including bonus guesses or gifts from the
   // opposite team. Older boards may predate new distractor associations.
   let best:{clue:string,count:number,intended:string[]}|undefined;
   for(const g of groupsFor(r,team)){
-    const intended=g.words.filter(w=>remaining.includes(w));
+    const intended=remaining.filter(w=>matches(w,g.clue));
     const count=intended.length;
     if(count>(best?.count??0)&&legal(g.clue)&&
-      (r.format==='pictures'||!other.some(w=>connected(w,g.clue))))best={clue:g.clue,count,intended};
+      !other.some(w=>matches(w,g.clue)))best={clue:g.clue,count,intended};
   }
   const recentClues=r.recent?.slice(0,-1).flatMap(d=>d.clues)??[];
-  const freshGroup=r.format==='pictures'?
-    pictureHint(remaining,other,r.black,legal,r.language==='hi'):
-    textHint(remaining,other,r.language,legal,Math.max(0,(best?.count??1)-1),
-      clueQuality(remaining,other,r.black,recentClues));
   const rivals=new Set(targets(r,1-team).filter(w=>!played(r,1-team,w)));
-  const visual=r.format==='pictures';
-  const matches=visual?depicts:connected;
-  if(freshGroup&&(!visual||freshGroup.count>(best?.count??0))){
-    best={...freshGroup,intended:remaining.filter(w=>matches(w,freshGroup.clue))};
+  const quality=visual?undefined:clueQuality(remaining,other,r.black,recentClues);
+  const tried=new Set<string>();
+  const available=(clue:string)=>!tried.has(clue)&&legal(clue);
+  const utility=(pick:NonNullable<typeof best>)=>pick.count-clueRisk(pick.clue,pick.intended,other,r.black,rivals,visual);
+  let high=-Infinity;
+  // Try broad clues first. Stop once even a perfect narrower clue cannot
+  // improve the score. Bound retries on particularly ambiguous boards.
+  if(best){
+    high=utility(best);
+    tried.add(best.clue);
+  }
+  for(let attempt=0;attempt<8;attempt++){
+    const group=visual?pictureHint(remaining,other,r.black,available,r.language==='hi'):
+      textHint(remaining,other,r.language,available,Math.max(0,Math.ceil(high)-1),quality);
+    if(!group||group.count<high)break;
+    tried.add(group.clue);
+    const candidate={...group,intended:remaining.filter(w=>matches(w,group.clue))};
+    const score=utility(candidate);
+    if(score>high||(score===high&&quality&&best&&quality(group.clue)>quality(best.clue))){
+      best=candidate;
+      high=score;
+    }
+    if(high>=group.count)break;
   }
   const safe=(clue:string)=>legal(clue)&&!other.some(w=>matches(w,clue));
-  // Look for a finish from either side of a close race. Keep the widest
-  // original clue for a clean sweep and the opening moves of ordinary deals.
+  // Look for a finish from either side of a close race.
   if(r.black&&remaining.length>1&&best?.count!==remaining.length&&
     (rivals.size<=3||remaining.length<=3||best?.count===1)){
     const closing=closingHint({targets:remaining,others:other,black:r.black,rivals,visual,
@@ -160,7 +176,7 @@ function hint(r:Room,team:number){
     if(closing)best=closing;
   }
   if(!best){
-    const fresh=newAssociation(remaining,other,r.black,r.language!=='en',safe);
+    const fresh=newAssociation(remaining,other,r.black,r.language!=='en',safe,rivals);
     check(fresh.clue,'No unused clues remain. Start a fresh board.');
     best=fresh;
   }

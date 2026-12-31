@@ -1,4 +1,4 @@
-import {hapticEvent} from '../app/haptics.ts';
+import {hapticEvent,incomingChat} from '../app/haptics.ts';
 // Node 24. Run with node --test tests/rooms.test.mjs
 import {test,mock,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import {play} from '../api.ts';
 import {MemoryRooms} from '../memory.ts';
 import {readFileSync} from 'node:fs';
 import {createRoom,act,project} from '../game/engine.ts';
-import {rankCards} from '../game/bot.ts';
+import {rankCards,clueRisk} from '../game/bot.ts';
 
 const rooms=new MemoryRooms();
 const POST=request=>play(request,rooms);
@@ -486,7 +486,7 @@ test('Easy saves, syncs, and survives rematches. Hard still allows a nine-card h
     assert((role==='give'?view(r).turn.suggestion:view(r).turn).count>=3);
   }
 });
-test('Difficulty changes deals in both formats and the AI takes the widest safe connection on each side',t=>{
+test('Difficulty changes deals in both formats and the AI trades coverage only for safer clues',t=>{
   let seed=301;
   const random=Math.random;
   t.after(()=>{Math.random=random});
@@ -506,7 +506,12 @@ test('Difficulty changes deals in both formats and the AI takes the widest safe 
           const hits=r.board.filter(w=>matches(w,clue));
           assert.equal(hits.length,count);assert(hits.every(w=>words(own).includes(w)));
           assert(!hits.includes(r.black));
-          assert(count>=Math.max(...own.map(g=>g.words.length)));
+          const rivals=new Set(words(team?r.groups:r.whiteGroups));
+          const others=r.board.filter(w=>!words(own).includes(w));
+          const risk=(key,items)=>clueRisk(key,items,others,r.black,rivals,format==='pictures');
+          for(const group of own)if(group.words.length>count){
+            assert(risk(group.clue,group.words)>risk(clue,hits));
+          }
           coverage+=count;
           if(turn===0)actAs(r,0,'pass');
         }
@@ -1171,4 +1176,31 @@ test('A fresh board clears every chat, rejects delayed sends and resets private 
   assert.deepEqual(view(r,3).chat.captains.map(m=>m.text),['new pair']);
   chatAs(r,0,'room','new game');
   assert.deepEqual(view(r,5).chat.room.map(m=>m.text),['new game']);
+});
+
+test('Chat alerts only for fresh incoming messages in a continuing audience',()=>{
+  const r=teams(8,'duo');
+  const snapshot=(revision,i=2)=>({...view(r,i),revision});
+  const before=snapshot(1),captain=snapshot(1,0);
+  chatAs(r,1,'team','private');
+  const received=snapshot(2);
+  assert(incomingChat(before,received));
+  assert(!incomingChat(captain,snapshot(2,0)));
+  assert(!incomingChat(before,{...received,chat:{...received.chat,epoch:999}}));
+  assert(!incomingChat(received,snapshot(3)));
+  chatAs(r,2,'room','mine');
+  const sent=snapshot(4);
+  assert(!incomingChat(received,sent));
+  chatAs(r,0,'room','hello');
+  chatAs(r,2,'room','reply');
+  const latest=snapshot(6);
+  assert(incomingChat(sent,latest));
+  assert(!incomingChat(before,{...latest,gameNumber:999}));
+  assert(!incomingChat(latest,before));
+});
+
+test('An equally tempting wrong guess costs most on black, then rival, then neutral',()=>{
+  const risk=(black,rivals)=>clueRisk('fruit',['apple'],['banana'],black,new Set(rivals),false);
+  const neutral=risk('desk',[]),rival=risk('desk',['banana']);
+  assert(neutral>0&&rival>neutral&&risk('banana',[])>rival);
 });

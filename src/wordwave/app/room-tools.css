@@ -221,3 +221,29 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
   .game:has(.haptics) .switch-device{width:46px;padding:0}
   .game:has(.haptics) .brand.logo-mini{left:40%}
 }
+
+/* A short desktop viewport shrinks the picture grid. Keep the scoreboard
+   wide enough for both scores and the roster controls independently. */
+@media(min-width:761px){
+  .game .match.race.illustrated{
+    --picture-size:clamp(350px,calc(100svh - 328px),720px);
+    max-width:max(640px,var(--picture-size));
+  }
+  .illustrated :is(.board.square,.playbar){
+    width:100%;max-width:var(--picture-size);margin-inline:auto;
+  }
+  .illustrated .scoreboard{gap:12px;align-items:stretch}
+  .illustrated .scoreboard .side{padding:5px 12px;gap:8px}
+  .illustrated .scoreboard .side>svg{margin:0;width:21px;height:21px}
+  .illustrated .scoreboard .team{white-space:nowrap;overflow:hidden;font-size:1rem}
+  .illustrated .scoreboard strong{flex:none}
+  .illustrated .board-log{align-self:center}
+}
+@media(min-width:761px) and (max-height:815px){
+  .game .match.race.illustrated{--picture-size:clamp(330px,calc(100svh - 282px),540px)}
+  .game:has(.illustrated) .chat-panel{height:calc(100dvh - 90px)}
+}
+@media(min-width:960px){
+  .game:has(.illustrated) .toast{top:10px;bottom:auto;max-width:285px;min-width:0;text-align:center;pointer-events:none}
+  .gamebody:has(.illustrated){padding-bottom:10px}
+}

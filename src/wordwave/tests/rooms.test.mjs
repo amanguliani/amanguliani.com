@@ -415,7 +415,7 @@ test('All legal group sizes support self-selection and rematches rotate through 
 
 import {sceneAlt,sceneTags,depicts,pictureThemes} from '../game/pictures.ts';
 import {pictureHint} from '../game/bot.ts';
-test('All 144 distinct paintings have descriptions, visual hooks and equivalent pack captions',()=>{
+test('All 144 distinct picture cards have descriptions, visual hooks and equivalent pack captions',()=>{
   const files=new Set(Object.values(pictures));
   assert.equal(files.size,144);
   const binary=new Set();

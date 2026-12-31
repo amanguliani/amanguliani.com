@@ -51,7 +51,7 @@ butterfly|A pair of human eyes on butterfly wings|vision wings eyes colour disgu
 feather|A quill draws mountain peaks in ink|art mountain writing bird drawing
 snowman|A snowman melts under a beach umbrella|summer heat melting beach ocean umbrella
 ice|A goldfish frozen inside a melting ice cube|fish melting water freeze aquarium animal
-gloves|A red mitten cradles a tiny snowy village|home miniature shelter warm hand winter
+gloves|A red knitted glove cradles a tiny snowy village|home miniature shelter warm hand winter
 scarf|A red scarf wraps a lighthouse|light tower ocean warm safety
 skis|A penguin skis down a snowy mountain|bird mountain animal sport speed
 mountain|Snowy peaks are reflected as teeth in a lake|reflection teeth water mountain sharp
@@ -63,7 +63,7 @@ pancakes|A tower of pancakes drips golden syrup|tower sweet dessert butter stack
 honey|A bear climbs a ladder to a honey jar|ladder climb sweet animal glass
 wheat|Golden wheat fans out like fingers|hand food field gold grain
 corn|A corncob blasts off like a rocket|rocket launch space fire flight food
-tractor|A tiny tractor ploughs a giant leaf|miniature growth garden farming vehicle leaf
+tractor|A tiny tractor drives across a giant autumn leaf|miniature growth garden farming vehicle leaf
 carrot|A carrot is an underground cottage|home underground miniature garden door
 potato|A sprouting potato floats among planets|space growth orbit garden food
 tomato|A tomato with clock hands and twin bells|time alarm morning food clock

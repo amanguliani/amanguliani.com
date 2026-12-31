@@ -39,7 +39,7 @@ export const primaryThemes=rows.trim().split('\n').map(row=>{
     const [en,hi,duet]=item.split(':');
     for(const [pack,word] of Object.entries({en,hi,duet})){
       group[pack as Pack].push(word);
-      pictures[word]='/wordwave/scenes/'+en+'.webp';
+      pictures[word]='/wordwave/scenes-v2/'+en+'.webp';
       pictureConcepts.set(word,en);
     }
   }

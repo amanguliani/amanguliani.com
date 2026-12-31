@@ -342,6 +342,11 @@ test('All seven pack combinations in text and pictures, including all-hyphen Eng
       assert(hyphenated.every(w=>/^[a-z]+(-[a-z]+)+$/.test(w)));
       assert(Math.abs(hyphenated.length-(packs.includes('duet')?25/packs.length:0))<1);
       const all=[...groups,...whiteGroups];
+      const widths=side=>side.map(g=>g.words.length).sort((a,b)=>b-a);
+      const nine=widths(i%2?whiteGroups:groups),eight=widths(i%2?groups:whiteGroups);
+      assert.equal(nine.length,eight.length);
+      assert(nine.every((size,j)=>size>=eight[j]&&size<=eight[j]+1));
+      if(nine.length<4)assert.equal(nine[0],eight[0]);
       assert.equal(new Set([...words(all),black]).size,18);
       assert(all.every(g=>!board.some(w=>conflicts(w,g.clue,packs.includes('hi')))));
       if(format==='pictures'){
@@ -1327,5 +1332,31 @@ test('Two or three rivals left or a repeatable winning run unlocks a finish for 
     assert.equal(v.turn.linked??v.turn.count,r.turn.intended.length);
     for(const word of own)actAs(r,team,'guess',{word});
     assert.equal(r.winner,team);
+  }
+});
+
+
+test('AI opening clues stay competitive after a pass or a clean sweep of the first clue',t=>{
+  const random=Math.random;
+  let seed=7646;
+  Math.random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  t.after(()=>{Math.random=random});
+  for(const level of levels)for(const format of ['text','pictures'])for(let mask=1;mask<=7;mask++){
+    const packs=PACKS.filter((_,i)=>mask&(1<<i));
+    for(const starter of [0,1]){
+      tosses=[starter];
+      const r=createRoom({action:'create',mode:'captain',name:'A',key:keys[0],level,format,packs},0);
+      actAs(r,0,'local');
+      const opening=r.turn.intended;
+      for(const picks of [[],opening]){
+        const game=structuredClone(r);
+        for(const word of picks)actAs(game,0,'guess',{word});
+        actAs(game,0,'pass');
+        assert.equal(game.turn.team,1-starter);
+        const linked=game.turn.linked??game.turn.count;
+        assert.equal(linked,game.turn.intended.length);
+        assert(Math.abs(opening.length-linked)<=1);
+      }
+    }
   }
 });

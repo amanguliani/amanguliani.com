@@ -14,25 +14,19 @@ export function conflicts(a:string,b:string,mixed:boolean){
   return matches(a,b)||matches(b,a)||mixed&&same(hindiKeyword(a),hindiKeyword(b));
 }
 
-// Change the mix of the deal, never the number a captain is allowed to give.
-// Both teams draw from the same number of themes, so neither gets a free
-// turn's advantage. Two related cards are guaranteed per theme. Shuffle
-// each team's remaining cards between them, keeping the piles within two.
+// Pair the clue sizes. Put the starter's extra card in a smaller group
+// so both captains can open equally wide whenever the pack allows it.
 function dealSizes(level:Level,available:number,attempt:number){
   const roll=Math.random();
   const count=attempt>=4?4:level==='easy'?(roll<.82?2:3):
     level==='sharp'?(roll<.8?4:3):roll<.08?2:roll<.87?3:4;
   const n=Math.max(count,Math.ceil(9/available));
-  function split(total:number){
-    const piles=Array<number>(n).fill(2);
-    for(let left=total-2*n;left>0;left--){
-      const limit=Math.min(available,Math.min(...piles)+2);
-      const choices=piles.map((_,i)=>i).filter(i=>piles[i]<limit);
-      piles[choices[Math.floor(Math.random()*choices.length)]]++;
-    }
-    return shuffle(piles);
+  if(n===2)return [shuffle([5,4]),shuffle([5,3])];
+  if(n===3){
+    if(available>=4&&Math.random()<.5)return [shuffle([4,3,2]),shuffle([4,2,2])];
+    return [[3,3,3],shuffle([3,3,2])];
   }
-  return [split(9),split(8)];
+  return [shuffle([3,2,2,2]),[2,2,2,2]];
 }
 
 // Rotate packs within each clue. Across 25 cards the active packs differ by

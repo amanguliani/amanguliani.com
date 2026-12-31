@@ -228,7 +228,9 @@ export async function refineCaptain(r:Room,choose:CaptainChoice){
     const {best:alt}=groupHint(r,team,excluded);
     if(!alt)break;
     excluded.add(alt.clue);
-    if(alt.count<(needed>opponents.size?t.count:Math.max(1,t.count-1)))break;
+    // Keep the opening widths checked at deal time, including the reply.
+    if(alt.count<(r.history.length<2||needed>opponents.size?t.count:Math.max(1,t.count-1)))break;
+    if(!r.history.length&&openingGap(r,alt)>1)continue;
     if(risk(alt)<=limit)options.push({clue:alt.clue,intended:alt.intended});
   }
   if(options.length<2)return;
@@ -250,6 +252,37 @@ export async function refineCaptain(r:Room,choose:CaptainChoice){
   rememberClue(r,t.clue);
   if(teamBot(r,team))planGuesses(r,t,Date.now());
 }
+// Check real clue links, not optional guesses. Cross-theme readings and
+// hazards can change the counts even when both deals have matching groups.
+function openingGap(r:Room,opening:Option){
+  const {starter}=r;
+  const count=opening.intended.length;
+  const reply=(hits:string[])=>{
+    const found:string[][]=[[],[]];
+    found[starter]=hits;
+    const guesses=hits.map(word=>({word,seat:-1,hit:true,side:starter}));
+    const history:Recap[]=[{team:starter,clue:opening.clue,count,guesses,reason:'pass'}];
+    return hint({...r,found,history},1-starter).intended.length;
+  };
+  return Math.max(Math.abs(count-reply([])),Math.abs(count-reply(opening.intended)));
+}
+
+function openingDeal(r:Room){
+  const draw=()=>raceBoard(r.language!=='en',r.level,r.starter,r.packs,r.format,r.recent);
+  let best=draw();
+  if(r.mode!=='captain'&&!(r.mode==='bot'&&r.leads[0]===-1))return best;
+  let gap=Infinity;
+  // Retry only lopsided deals, keeping the closest playable board if a
+  // limited pack can't improve. Never change the starter or weaken safety.
+  for(let i=0;i<5&&gap>1;i++){
+    const deal=i===0?best:draw();
+    const preview={...r,...deal,recent:[...r.recent??[],{cards:deal.board,clues:[]}]};
+    const difference=openingGap(preview,hint(preview,r.starter));
+    if(difference<gap){best=deal;gap=difference}
+  }
+  return best;
+}
+
 function start(r:Room,now:number){
   clearBoard(r);
   r.gameNumber=(r.gameNumber??0)+1;
@@ -265,7 +298,7 @@ function start(r:Room,now:number){
   r.openingRun={side:r.starter,length:last?.side===r.starter?last.length+1:1};
   if(r.mode==='captain'||(r.mode==='duo'&&r.players.length===1))resetLeads(r);
   else if(r.players.length===1)r.leads[0]=r.role==='guess'?-1:0;
-  const deal=raceBoard(r.language!=='en',r.level,r.starter,r.packs,r.format,r.recent);
+  const deal=openingDeal(r);
   const clues=[...deal.groups,...deal.whiteGroups].map(g=>g.clue);
   r.recent=[...(r.recent??[]).slice(-4),{cards:deal.board,clues}];
   r.board=deal.board;r.black=deal.black;r.groups=deal.groups;r.whiteGroups=deal.whiteGroups;r.phase='round';

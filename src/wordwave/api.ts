@@ -6,7 +6,7 @@ const alphabet='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const expired=()=>new Problem('Room not found or expired. Check your invite code.',404);
 export const ttl=24*60*60*1000;
-export type Row = {revision:number, updated:number, state:Room|null}
+export type Row = {revision:number, updated:number, state:Room|null, watchRoom?:string}
 export interface Rooms {
   read(code:string):Promise<{row:Row,etag:string}|null>
   save(code:string,row:Row,etag?:string):Promise<boolean>
@@ -30,7 +30,12 @@ export async function play(request:Request, rooms:Rooms, choose?:CaptainChoice){
       }
       throw new Problem('Could not create a room. Please try again.',503);
     }
-    const code=String(a.code||'').toUpperCase().trim();
+    // A viewer gets an opaque link, never the six-character player invite.
+    // The separate lookup expires with the store's regular cleanup.
+    const watching=a.action==='watch';
+    const link=watching?(await rooms.read('watch-'+a.key))?.row:undefined;
+    if(watching&&(!link||link.updated<now-ttl))throw new Problem('This viewer link has expired.',404);
+    const code=watching?link?.watchRoom??'':String(a.code||'').toUpperCase().trim();
     if(!/^[A-Z0-9]{6}$/.test(code))throw expired();
     // A competing chat write can force a retry of the same turn.
     let first:{key:string,result:Promise<number>}|undefined;
@@ -49,6 +54,18 @@ export async function play(request:Request, rooms:Rooms, choose?:CaptainChoice){
       if(!data?.row.state||data.row.updated<now-ttl) throw expired();
       const {row,etag}=data;
       const r=data.row.state;
+      // Watch requests never update presence, advance the clock or write a room.
+      if(watching)return reply(project(r,a.key,'viewer',row.revision,now,true));
+      if(a.action==='shareView'){
+        const view=project(r,a.key,code,row.revision,now);
+        if(!r.watchToken)throw new Problem('Refresh this room to create a viewer link.',409);
+        const alias='watch-'+r.watchToken;
+        const previous=await rooms.read(alias);
+        const saved=await rooms.save(alias,{state:null,watchRoom:code,updated:now,
+          revision:(previous?.row.revision??0)+1},previous?.etag);
+        if(!saved&&(await rooms.read(alias))?.row.watchRoom!==code)throw new Problem('Try sharing again.',409);
+        return reply(view);
+      }
       const prior=r.turn?.id;
       const changed=act(r,a,now);
       if(!changed) return reply(project(r,a.key,code,row.revision,now));

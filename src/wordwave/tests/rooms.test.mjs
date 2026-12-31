@@ -66,7 +66,12 @@ test('Host transfer, team selection and no co-op multiplayer option',async()=>{
   assert.throws(()=>actAs(r,0,'settings',{mode:'bot'}));
   actAs(r,1,'join',{name:'B'});
   actAs(r,0,'team',{team:1});actAs(r,1,'team',{team:0});
-  actAs(r,1,'sync',{},58000);assert.equal(r.owner,1);
+  assert.throws(()=>actAs(r,1,'claimHost',{},54999),/active host/);
+  actAs(r,1,'sync',{},58000);assert.equal(r.owner,0);
+  assert(project(r,keys[1],'AAAAAA',1,58000).canClaim);
+  actAs(r,1,'claimHost',{},58000);assert.equal(r.owner,1);
+  actAs(r,0,'sync',{},58001);assert.equal(r.owner,1);
+  assert.throws(()=>actAs(r,0,'claimHost',{},58001),/active host/);
   actAs(r,1,'start',{},58002);
   assert.equal(view(r,1).team,0);hidden(view(r));
 });
@@ -1424,5 +1429,96 @@ test('Workers AI accepts wrapped and direct completions but rejects errors, trun
   ]){
     const choose=cloudflareCaptain('b'.repeat(32),'test',async()=>Response.json(body));
     assert.equal(await choose(board),expected);
+  }
+});
+
+test('Viewer links are read-only, hide private state and follow games without taking seats',async()=>{
+  const {code,watchToken}=await call(0,'create',{mode:'duo',capacity:4,format:'pictures'});
+  await call(9,'shareView',{code},403);
+  await call(0,'shareView',{code});
+  const watch=()=>call(9,'watch',{key:watchToken});
+  const lobby=await watch();
+  assert.equal(lobby.viewer,true);assert.equal(lobby.players.length,1);
+  assert.notEqual(lobby.code,code);
+  await call(0,'watch',{code},404);
+  for(const action of ['join','sync','team','claimHost','transfer','chat','leave','start']){
+    await call(9,action,{code,key:watchToken},403);
+  }
+  for(let i=1;i<4;i++)await call(i,'join',{code});
+  for(let i=0;i<4;i++)await call(i,'team',{code,team:i<2?0:1});
+  const game=await call(0,'start',{code});
+  const {id}=game.turn;
+  await call(0,'clue',{code,id,clue:'xylophonic',count:2});
+  const captain=await call(0,'transfer',{code});
+  await call(0,'chat',{code,channel:'captains',message:'do not share',team:0,chatEpoch:captain.chat.epoch,gameNumber:game.gameNumber});
+  await call(0,'chat',{code,channel:'room',message:'also private',gameNumber:game.gameNumber});
+  const before=await rooms.read(code);
+  const v=await watch();
+  assert.deepEqual(await rooms.read(code),before);
+  assert.equal(v.turn.clue,'xylophonic');
+  assert.equal(v.turn.count,2);assert.deepEqual(v.board,game.board);
+  assert.equal(v.players.length,4);assert.equal(v.canClaim,false);assert.equal(v.giver,false);
+  assert.equal(v.watchToken,undefined);assert.equal(v.transfer,undefined);
+  assert.deepEqual(v.chat,{room:[],team:[],captains:[],access:null,epoch:0});
+  hidden(v);
+  await call(9,'guess',{code,key:watchToken,id,step:0,word:game.targets[0]},403);
+  await call(1,'guess',{code,id,step:0,word:game.targets[0]});
+  assert.deepEqual((await watch()).score,[1,0]);
+  await call(1,'guess',{code,id,step:1,word:game.black});
+  const end=await watch();
+  hidden(end);assert.equal(end.winner,1);
+  await call(0,'restart',{code,id});
+  const next=await watch();
+  assert.equal(next.gameNumber,v.gameNumber+1);assert.deepEqual(next.history,[]);
+});
+
+test('Only one remaining player can claim a vacant room, even with simultaneous requests',async()=>{
+  const {code,watchToken}=await call(0,'create',{mode:'captain',capacity:4});
+  for(let i=1;i<=2;i++)await call(i,'join',{code});
+  await call(0,'leave',{code});
+  const open=await call(1,'sync',{code});
+  assert.equal(open.owner,-1);assert(open.canClaim);
+  await call(0,'claimHost',{code},403);
+  await call(3,'claimHost',{code,key:watchToken},403);
+  const claims=await Promise.all([1,2].map(i=>POST(new Request('https://test.invalid/api/game',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'claimHost',code,key:keys[i]})
+  }))));
+  assert.deepEqual(claims.map(res=>res.status).sort(),[200,409]);
+  const winner=claims.findIndex(res=>res.ok)+1;
+  const v=await call(winner,'settings',{code,capacity:6});
+  assert.equal(v.owner,v.me);assert(!v.canClaim);
+  await call(3-winner,'settings',{code,capacity:8},400);
+});
+
+test('Leaving as host keeps a playable board and correct pick attribution; missing teams return to lobby',()=>{
+  const r=teams(4);
+  const picks=words(r.groups);
+  actAs(r,0,'guess',{word:picks[0]});
+  actAs(r,2,'guess',{word:picks[1]});
+  const id=r.turn.id;
+  assert(view(r).keepsMatch);
+  actAs(r,0,'leave');
+  assert.equal(r.owner,-1);assert.equal(r.turn.id,id);
+  assert.deepEqual(r.turn.guesses.map(g=>g.seat),[-2,1]);
+  actAs(r,2,'claimHost');
+  assert.equal(r.owner,1);assert.equal(r.turn.id,id);
+  assert.deepEqual(view(r,2).score,[2,0]);
+  actAs(r,2,'leave');
+  assert.equal(r.phase,'lobby');assert.equal(r.owner,-1);
+  actAs(r,1,'claimHost');
+  assert.equal(r.owner,0);
+  const duo=teams(6,'duo');
+  actAs(duo,0,'leave');
+  assert.equal(duo.phase,'round');
+  assert(view(duo,1).giver);hidden(view(duo,2));
+  actAs(duo,3,'claimHost');assert.equal(view(duo,3).owner,view(duo,3).me);
+});
+
+test('Watching a one-device handoff or a solo captain never reveals their key',()=>{
+  for(const r of [solo('give'),createRoom({action:'create',mode:'duo',name:'Local',key:keys[0]},0)]){
+    if(!r.solo)actAs(r,0,'local');
+    const v=project(r,r.watchToken,'AAAAAA',1,0,true);
+    assert(!v.handoff&&!v.giver&&v.viewer);hidden(v);
   }
 });

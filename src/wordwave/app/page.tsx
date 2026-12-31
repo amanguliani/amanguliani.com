@@ -6,7 +6,7 @@ import {
   useState,useRef,useEffect,useCallback, type ReactNode,type FormEvent
 } from 'react';
 import {
-  Vibrate, VibrateOff, MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
+  Eye, Vibrate, VibrateOff, MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
   LoaderCircle, Lightbulb, History, LogIn, LogOut, Maximize, Minimize, Plus, RefreshCw,
   Send, Trophy, UserRound, UsersRound, Volume2, VolumeX, X, Zap, WifiOff
 } from 'lucide-react';
@@ -21,11 +21,12 @@ import {pictures,sceneAlt,sceneTags,pictureThemes} from '../game/pictures';
 import {levelNames,levels,isLevel,type Level} from '../game/difficulty';
 import {ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from '../game/players';
 
-type Modal='transfer'|'resume'|'clues'|'roster'|'practice'|'create'|'join'|'help'|'leave'|'lobby'|'history'|'invite'|'remove'|null;
+type Modal='viewer'|'transfer'|'resume'|'clues'|'roster'|'practice'|'create'|'join'|'help'|'leave'|'lobby'|'history'|'invite'|'remove'|null;
 type Move = Omit<Action,'key'>;
 type SendMove=(m:Move)=>Promise<void>;
-const names=(r:View)=>r.mode==='bot'?[r.solo?'You':'Your team','AI']:['Red','Blue'];
+const names=(r:View)=>r.mode==='bot'?[r.viewer?'Player':r.solo?'You':'Your team','AI']:['Red','Blue'];
 const roomURL=(code:string)=>window.location.origin+window.location.pathname+'?room='+code;
+const watchURL=(r:View)=>window.location.origin+window.location.pathname+'?watch#'+r.watchToken;
 const pretty=(s:string)=>s?s[0].toUpperCase()+s.slice(1):'';
 const keyOf=(code:string)=>'wordwave.room.'+code;
 const saved=(k:string)=>{try{return localStorage.getItem(k)||''}catch{return ''}};
@@ -162,6 +163,7 @@ function Help({language}:{language:Language}){
     <p>Tap either score to see both teams. All chat channels clear when a new game starts. <b>General</b> is open to everyone in the room. The two human captains share <b>Captains</b> chat. Two or more guessers on the same side get private <b>Team</b> chat. With an AI captain, both players on a two-person team can chat. Human captains can’t read Team chat.</p>
     <p>After the game, guests can mark themselves ready. The host can start the next game at any time with the same teams and settings.</p>
     <p><b>Playing catch-up?</b> The number beside an AI clue is how many cards that clue connects. You can take one bonus guess. If you’re behind, unfinished clues from earlier turns can give you more optional guesses. Revisit your clues or stop at any time. A wrong guess still ends the turn.</p>
+    <p><b>Viewer link</b> Share the live board from the eye button. Viewers can follow the game without taking a seat or seeing chat. If the host leaves or disconnects for 55 seconds, a player can claim host.</p>
     <p><b>Giving clues?</b> Tap your highlighted words or pick a number. Use one word that isn’t on the board. Any of your team’s hidden words can score.</p>
     <p><a className="tech-link" href="/wordwave/docs/guide.html" target="_blank" rel="noopener noreferrer">Original Wordwave technical guide</a></p>
   </div>
@@ -198,7 +200,7 @@ function Lobby({r,send,busy,copy,remove}:{copy:()=>void,remove:(n:number)=>void}
     return <div className="member" key={name}>
       {team<0&&<UserRound size={15}/>}
       <div className="member-name" title={name+(i===r.owner?' · Host':'')}>
-        <b>{name}</b>{i===r.me&&<small> (you)</small>}{!online&&<small> · Away</small>}
+        <b>{name}</b>{i===r.owner&&<small> · Host</small>}{i===r.me&&<small> (you)</small>}{!online&&<small> · Away</small>}
       </div>
       {duo&&team>=0&&<button className="captain-toggle" disabled={optionsDisabled||lead}
         title={lead?name+' is captain':'Make '+name+' captain'} aria-label={lead?name+' is captain':'Make '+name+' captain'}
@@ -245,7 +247,7 @@ function Lobby({r,send,busy,copy,remove}:{copy:()=>void,remove:(n:number)=>void}
     {host?<div className="launch">
       <button className="button primary" disabled={busy||(!sameDevice&&!!issue)} onClick={()=>send({action:sameDevice?'local':'start'})}><Gamepad2/>{sameDevice?'Play on one device':'Start game'}</button>
       <p className="subtle" role="status">{sameDevice?'Playing online? Share the room code to invite friends.':issue||'Ready to play. Starting locks the teams.'}</p>
-    </div>:<p className="subtle" role="status">{r.team===-1?'Join Red or Blue to play.':issue||'Waiting for '+r.players[r.owner].name+' to start the game.'}</p>}
+    </div>:<p className="subtle" role="status">{r.team===-1?'Join Red or Blue to play.':issue||(r.owner<0?'Waiting for a host.':'Waiting for '+r.players[r.owner].name+' to start the game.')}</p>}
   </section>
 }
 const reasonText={timeout:'Time’s up',miss:'Neutral card',bonus:'Bonus hit',pass:'Turn ended',win:'All words found',black:'Black card · Game over',opponent:'Point to the other team'};
@@ -379,7 +381,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
     guess=mine&&!giver&&!!t.clue&&!end,step=t.guesses.length,bonus=step===t.count&&!!t.clue,
     last=r.history.at(-1),activeName=r.players[r.leads[t.team]]?.name,won=r.winner===r.team,
     winningTeam=teams[r.winner??t.team],active=teams[t.team];
-  const max=r.goal-r.score[r.team],normal=Math.min(3,max);
+  const max=r.viewer?0:r.goal-r.score[r.team],normal=Math.min(3,max);
   const showRosters=!r.local&&!r.solo&&r.mode!=='bot';
   const visual=r.format==='pictures';
   const [zoom,setZoom]=useState<{index:number,step:number}|null>(null);
@@ -448,14 +450,14 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
       </div>}
       {end?<><h1><Trophy className="gold"/>{winningTeam==='You'?'You win!':winningTeam+' wins!'}</h1>
         {last&&<p className={'highlight '+(last.reason==='black'?'fatal':'')}>{last.reason==='black'&&<Skull size={16}/>}<TurnSummary r={r} entry={last}/></p>}
-        <NextGame r={r} busy={busy} send={send} review={clues}/></>:
+        {!r.viewer&&<NextGame r={r} busy={busy} send={send} review={clues}/>}</>:
         <><h1>{ask?'Give a clue':t.clue?<><span>{pretty(t.clue)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
           <p className={bonus||extra?'bonus':''}>{(bonus||!!extra)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>
     <div className="board square" role="group" aria-label={visual?'5 by 5 picture board':'5 by 5 word board'}>
       {r.board.map((word,index)=>{
         const flipped=r.revealed.find(g=>g.word===word),target=r.targets.includes(word),rival=r.opposing.includes(word),
-          fatal=r.black===word,markable=ask&&target&&!flipped,picked=markable&&marked.includes(word),
+          fatal=r.black===word||flipped?.side==='black',markable=ask&&target&&!flipped,picked=markable&&marked.includes(word),
           side=flipped?.side??(target?r.team:rival?1-r.team:null),colored=typeof side==='number',
           state=fatal?'fatal-card':flipped?(colored?'found owner'+side:'missed'):target?'target key'+side:rival?'rival-key key'+side:'',
           desc=fatal?'black card':flipped?(colored?teams[side]+', found':'neutral'):target?teams[r.team]+', target':rival?teams[1-r.team]+', opponent’s word':'';
@@ -498,7 +500,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         </div>:
         <div className="guess-actions">
           <span aria-live="polite">{t.computer&&<LoaderCircle className="spin"/>}
-            {lastGuess?pretty(lastGuess.word)+' · +1':last?<TurnSummary r={r} entry={last}/>:waiting?'Your team is up next':t.clue?'Your team is guessing':'Waiting for a clue'}
+            {lastGuess?pretty(lastGuess.word)+' · +1':last?<TurnSummary r={r} entry={last}/>:r.viewer?'Watching '+active:waiting?'Your team is up next':t.clue?'Your team is guessing':'Waiting for a clue'}
           </span>
           {t.computer&&host&&<button className="smallbtn" disabled={busy} onClick={()=>send({action:'skip'})}>Skip ahead</button>}
         </div>}
@@ -624,7 +626,7 @@ export default function Home(){
       else if(v.missed.length>prev.missed.length)beep(false);
       else if(v.found.length>prev.found.length||(!prev.turn?.clue&&v.turn?.clue)||(!prev.turn&&v.turn))beep(true,v.turn?.guesses.length);
     }
-    if(v.format==='text'&&v.board.length===25&&
+    if(!v.viewer&&v.format==='text'&&v.board.length===25&&
       (prev?.code!==v.code||prev.gameNumber!==v.gameNumber)){
       const boards=recentBoards().filter(row=>row.join(' ')!==v.board.join(' '));
       save('wordwave.boards',JSON.stringify([...boards.slice(-4),v.board]));
@@ -632,7 +634,7 @@ export default function Home(){
     current.current=v;setRoom(v);setOffline(false);
   },[beep]);
   const exit=useCallback(()=>{
-    if(channel.current.code)save(keyOf(channel.current.code),'');
+    if(channel.current.code&&!current.current?.viewer)save(keyOf(channel.current.code),'');
     channel.current={code:'',key:''};current.current=null;
     setRoom(null);setCode('');setModal(null);setOffline(false);setError('');setLoading(false);
     window.history.replaceState({},'',window.location.pathname);
@@ -655,10 +657,19 @@ export default function Home(){
     const difficulty=isLevel(lastLevel)?lastLevel:'casual';
     setLevel(difficulty);
     const c=query.get('room')?.trim().toUpperCase()||'';
-    if(!c&&query.get('practice')==='1'){
+    if(query.has('watch')){
+      const session={code:'viewer',key:window.location.hash.slice(1)};
+      channel.current=session;
+      setLoading(true);
+      request({...session,action:'watch'}).then(v=>{
+        if(channel.current===session)display(v);
+      }).catch(e=>{
+        if(channel.current===session)setError(e instanceof GameError&&e.status===0?e.message:'This viewer link is invalid or expired.');
+      }).finally(()=>setLoading(false));
+    }else if(!c&&query.get('practice')==='1'){
       void startSolo(query.get('role')==='give'?'give':'guess',initial,difficulty,saved('wordwave.name'),style,validTimer(practiceTime)?practiceTime:0);
     }
-    if(c){
+    if(c&&!query.has('watch')){
       setCode(c.slice(0,6));
       const key=saved(keyOf(c));
       if(key){
@@ -675,7 +686,7 @@ export default function Home(){
     }
     return ()=>document.removeEventListener('fullscreenchange',syncFull);
   },[display]);
-  const roomCode=r?.code,computer=!!r?.turn?.computer,noGuests=(r?.solo||r?.local)&&!r?.transfer,timed=!!r?.turn?.deadline,turnId=r?.turn?.id;
+  const roomCode=r?.code,computer=!!r?.turn?.computer,noGuests=!r?.viewer&&(r?.solo||r?.local)&&!r?.transfer,timed=!!r?.turn?.deadline,turnId=r?.turn?.id;
   useEffect(()=>{
     if(!roomCode||(noGuests&&!computer&&!timed))return;
     const session=channel.current;let alive=true,timer:ReturnType<typeof setTimeout>,pending=false;
@@ -688,7 +699,7 @@ export default function Home(){
         const last=lines.at(-1);
         return last&&room.serverNow-last.sentAt<15_000;
       });
-      const delay=deadline?Math.max(180,deadline-Date.now()+70):Infinity;
+      const delay=deadline&&!room?.viewer?Math.max(180,deadline-Date.now()+70):Infinity;
       const interval=noGuests&&!computer?delay:Math.min(delay,document.hidden?8000:computer?500:chatting?650:1100);
       timer=setTimeout(poll,Number.isFinite(interval)?interval:1100);
     }
@@ -696,7 +707,7 @@ export default function Home(){
       if(!alive||pending||channel.current!==session)return;
       clearTimeout(timer);pending=true;
       try{
-        const v=await request({...session,action:'sync'});
+        const v=await request({...session,action:current.current?.viewer?'watch':'sync'});
         if(alive&&channel.current===session)display(v);
       }catch(e){
         if(alive&&channel.current===session){
@@ -721,9 +732,9 @@ export default function Home(){
     };
   },[roomCode,noGuests,computer,turnId,timed,display,exit]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3400);return()=>clearTimeout(timer)},[notice]);
-  useEffect(()=>{if(r?.phase){setError('');setModal(m=>m==='transfer'||m==='help'||(m==='history'||m==='clues')&&r.phase!=='lobby'||m==='roster'&&r.phase==='round'?m:null)}},[r?.turn?.id,r?.phase]);
+  useEffect(()=>{if(r?.phase){setError('');setModal(m=>m==='transfer'||m==='viewer'||m==='help'||(m==='history'||m==='clues')&&r.phase!=='lobby'||m==='roster'&&r.phase==='round'?m:null)}},[r?.turn?.id,r?.phase]);
   const send:SendMove=async(m)=>{
-    if(lock.current)return;
+    if(lock.current||r?.viewer)return;
     lock.current=true;setBusy(true);setError('');
     const entering=['create','join','solo','redeem'].includes(m.action),c=m.code||'',
       session=entering?{key:(c?saved(keyOf(c)):'')||crypto.randomUUID(),code:c}:channel.current;
@@ -750,7 +761,8 @@ export default function Home(){
         if(m.format)chooseFormat(v.format);
         if(m.level){setLevel(v.level);save('wordwave.difficulty',v.level)}
       }
-      display(v);setModal(m.action==='transfer'?'transfer':null);
+      if(m.action==='claimHost')setNotice('You’re now the host.');
+      display(v);setModal(m.action==='shareView'?'viewer':m.action==='transfer'?'transfer':null);
     }catch(err){
       if(err instanceof GameError&&(err.status===403||err.status===404)&&m.action==='join')save(keyOf(c),'');
       if(err instanceof GameError&&[403,404,410].includes(err.status)&&!entering){exit();setNotice(err.message)}
@@ -785,9 +797,11 @@ export default function Home(){
     if((e.target as HTMLElement).closest('button:not(:disabled):not(.sound):not(.haptics):not(.card):not(.compose button)'))beep()
   }}>
     <header>
-      {!r?<Logo/>:<><button className="utility" onClick={()=>open('leave')}><LogOut size={18}/>Leave</button><Logo mini/></>}
+      {!r?<Logo/>:<><button className="utility" onClick={()=>r.viewer?exit():open('leave')}><LogOut size={18}/>{r.viewer?'Exit':'Leave'}</button>
+        {r.viewer?<span className="watching"><Eye/>Viewing</span>:<Logo mini/>}</>}
       <div className="tools">
-        {r&&<button className="utility switch-device" title="Switch device" aria-label="Switch device"
+        {r?.watchToken&&<button className="icon share-view" title="Share viewer link" aria-label="Share viewer link" disabled={busy} onClick={()=>send({action:'shareView'})}><Eye/></button>}
+        {r&&!r.viewer&&<button className="utility switch-device" title="Switch device" aria-label="Switch device"
           onClick={()=>open('transfer')}><MonitorSmartphone/><span>Switch device</span></button>}
         <button className={r?'icon':'help'} onClick={()=>open('help')} title="How to play" aria-label="How to play"><CircleHelp/>{!r&&<span>How to play</span>}</button>
         {r&&typeof navigator.vibrate==='function'&&<button className="icon haptics" onClick={toggleHaptics}
@@ -817,12 +831,20 @@ export default function Home(){
     </div>:
     <div className="play-area">
       <div className="gamebody">
-      {r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} copy={invite} remove={(seat)=>{setTarget({seat,name:r.players[seat].name});open('remove')}}/>:
+      {r.canClaim&&<div className="host-vacancy" role="status">
+        <span>{r.owner<0?'The host left.':'The host is offline.'}</span>
+        <button className="smallbtn" disabled={busy} onClick={()=>send({action:'claimHost'})}><Crown/>Claim host</button>
+      </div>}
+      {r.phase==='lobby'&&r.viewer?<section className="lobby block viewer-lobby">
+        <h1>Waiting for the game</h1>
+        <p>The live board will appear here when play starts.</p>
+        <Roster r={r}/>
+      </section>:r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} copy={invite} remove={(seat)=>{setTarget({seat,name:r.players[seat].name});open('remove')}}/>:
         <MatchBoard key={r.turn?.id} r={r} roster={()=>open('roster')} send={send} busy={busy} openLobby={()=>open('lobby')} history={()=>open('history')} clues={()=>open('clues')}/>}
       {!modal&&alert}
       {offline&&<p className="network"><WifiOff size={16}/>Reconnecting…</p>}
       </div>
-      {!r.solo&&!r.local&&<Chat key={[r.code,r.gameNumber,r.team,r.chat.access,r.chat.epoch].join('-')} r={r} post={postChat}/>}
+      {!r.viewer&&!r.solo&&!r.local&&<Chat key={[r.code,r.gameNumber,r.team,r.chat.access,r.chat.epoch].join('-')} r={r} post={postChat}/>}
     </div>}
     {notice&&<div className="toast" role="status">{notice}</div>}
     {modal==='roster'&&r&&<Dialog title="Teams" close={close}><TurnClock r={r}/><Roster r={r}/></Dialog>}
@@ -890,13 +912,21 @@ export default function Home(){
         {alert}<button className="button primary" disabled={busy||pass.length!==16}>Resume game</button>
       </form>
     </Dialog>}
+    {modal==='viewer'&&r&&<Dialog title="Share viewer link" close={close}>
+      <p>Anyone with this link can watch the board, scores and clues without taking a seat. Chat and hidden cards stay private. The link covers rematches and expires 24 hours after you last share it.</p>
+      <input aria-label="Viewer link" readOnly value={watchURL(r)} onFocus={e=>e.target.select()} onClick={e=>e.currentTarget.select()}/>
+      <button className="button primary" onClick={async()=>{
+        try{await navigator.clipboard.writeText(watchURL(r));setNotice('Viewer link copied!');close()}
+        catch{setNotice('Select the link above to copy it.')}
+      }}><Link2/>Copy viewer link</button>
+    </Dialog>}
     {modal==='invite'&&r&&<Dialog title="Invite friends" close={close}><p>Copy this link or share the room code <b>{r.code}</b>.</p><input readOnly autoFocus onFocus={e=>e.target.select()} onClick={e=>e.currentTarget.select()} value={roomURL(r.code)}/></Dialog>}
     {(modal==='history'||modal==='clues')&&r&&<GameLog r={r} initial={modal} close={close}/>}
     {modal==='remove'&&r&&<Dialog title="Remove player?" close={close}><p>{target.name} will leave the lobby and their seat will reopen.</p>
       {alert}<button className="button pink" disabled={busy} onClick={()=>send({action:'remove',...target})}>Remove player</button>
       <button className="textbtn" onClick={close}>Cancel</button></Dialog>}
     {modal==='leave'&&r&&<Dialog title={r.local?'End this game?':r.solo||r.players.length===1&&r.phase!=='lobby'?'Exit practice?':'Leave room?'} close={close}>
-      <p>{r.local?'Leaving ends this game for both teams.':r.solo||r.players.length===1&&r.phase!=='lobby'?'This will end your practice game.':r.phase==='lobby'?'You can rejoin while a seat is open.':'Leaving will end this match and return the other players to the lobby.'}</p>
+      <p>{r.local?'Leaving ends this game for both teams.':r.solo||r.players.length===1&&r.phase!=='lobby'?'This will end your practice game.':r.phase==='lobby'?'You can rejoin while a seat is open.':r.keepsMatch?'The board will stay open. Another player can claim host.':'Leaving will end this match and return the other players to the lobby.'}</p>
       {alert}
       <button className="button pink" disabled={busy} onClick={()=>send({action:'leave'})}><DoorOpen size={22}/>{r.solo?'Exit practice':'Leave room'}</button>
       {host&&!r.solo&&r.phase!=='lobby'&&<button className="textbtn" disabled={busy} onClick={()=>open('lobby')}><RefreshCw size={17}/>{r.players.length===1?'Back to lobby':'Return everyone to lobby'}</button>}

@@ -263,3 +263,24 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
 .review-card span.aqua{color:var(--mint)}
 .review-card span svg{width:15px}
 .clue-review p{margin-top:7px;overflow-wrap:anywhere}
+
+.watching,.host-vacancy{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--mint);font-weight:900}
+.watching{padding:7px 12px;background:#effaf6;border-radius:30px}
+.share-view{color:var(--mint)}
+.viewer-lobby{text-align:center}
+.viewer-lobby .roster{text-align:left;margin-top:20px}
+.game .host-vacancy{flex:none;align-self:center;background:#fff6df;color:#7b4c06;border:1px solid #f4da9f;border-radius:16px;padding:6px 8px 6px 14px;margin:6px auto;gap:12px}
+.host-vacancy .smallbtn{background:#fff;border-color:#edcf8a;color:#704000}
+@media(max-width:1000px){
+  .game:has(.share-view) .brand.logo-mini{position:static;translate:none;font-size:1.15rem}
+  .game:has(.share-view) .switch-device span{display:none}
+  .game:has(.share-view) .switch-device{padding:0;width:42px}
+}
+@media(max-width:620px){
+  .game:has(.share-view) .brand.logo-mini{display:none}
+  .game header .tools{gap:3px}
+  .game header .tools button{width:clamp(32px,9.8vw,42px);height:clamp(32px,9.8vw,42px);padding:0}
+  .game header .utility{padding:0 10px}
+  .game header .watching{font-size:.88rem;padding:5px 7px;gap:4px}
+  .game .host-vacancy{font-size:.88rem;gap:6px}
+}

@@ -21,6 +21,7 @@ type Play={intended?:string[],team:number,clue:string,count:number,linked?:numbe
 type Turn=Play & {catchUp?:number,id:string,plan:string[],due:number,deadline?:number,pausedMs?:number};
 type Recap=Play & {reason:Finish};
 export type Room={
+  watchToken?:string,
   recent?:RecentDeal[],
   timer?:number,chat?:Streams,gameNumber?:number,openingRun?:{side:number,length:number},
   rules:2,players:Person[],capacity?:number,owner:number,mode:Match,level:Level,language:Language,packs?:Pack[],format?:CardFormat,solo:boolean,
@@ -90,7 +91,7 @@ function clearBoard(r:Room){
   r.board=[];delete r.black;delete r.winner;r.groups=[];r.whiteGroups=[];r.handoff=false;r.history=[];r.turn=null;r.found=[[],[]];r.missed=[[],[]];r.phase='lobby';
 }
 export function createRoom(a:Action,now=Date.now()):Room{
-  const r:Room={rules:2,timer:a.action==='solo'?0:defaultTimer,players:[makePlayer(a,now)],owner:0,mode:'captain',level:'casual',language:'mix',
+  const r:Room={rules:2,watchToken:crypto.randomUUID(),timer:a.action==='solo'?0:defaultTimer,players:[makePlayer(a,now)],owner:0,mode:'captain',level:'casual',language:'mix',
     solo:a.action==='solo',phase:'lobby',role:'guess',leads:[0,2],starter:0,board:[],groups:[],
     turn:null,history:[],found:[[],[]],missed:[[],[]]};
   configure(r,a);
@@ -399,12 +400,27 @@ function advance(r:Room,now:number,skip=false){
   }
   return changed;
 }
+const hostVacant=(r:Room,now:number)=>r.owner<0||now-r.players[r.owner].seen>=55_000;
+function canContinue(r:Room,seat:number){
+  if(r.phase==='lobby'||seat!==r.owner||r.solo||r.mode==='bot')return false;
+  const sides=r.players.filter((_,i)=>i!==seat).map(p=>p.side);
+  return [0,1].every(side=>sides.filter(s=>s===side).length>=(r.mode==='duo'?2:1));
+}
 function remove(r:Room,seat:number){
   check(Number.isInteger(seat)&&r.players[seat],'This seat is empty.');
+  const keep=canContinue(r,seat);
   r.players.splice(seat,1);
   r.leads=r.leads.map(i=>i===seat?-1:i>seat?i-1:i);
-  if(r.owner===seat)r.owner=0;
+  if(r.owner===seat)r.owner=-1;
   else if(r.owner>seat)r.owner--;
+  if(keep){
+    // Seats shift on departure. Keep completed picks attributed correctly,
+    // including the final turn which can also be in the history.
+    const guesses=new Set([...r.history.flatMap(h=>h.guesses),...(r.turn?.guesses??[])]);
+    for(const g of guesses)if(g.seat>=seat)g.seat=g.seat===seat?-2:g.seat-1;
+    resetLeads(r,true);
+    return;
+  }
   clearBoard(r);resetLeads(r,true);r.starter=0;
 }
 // Only the server chooses the audience. In human-led games, each captain
@@ -467,6 +483,7 @@ function post(r:Room,a:Action,seat:number,now:number){
   if(list.length>chatLimit)list.shift();
 }
 function visibleChat(r:Room,me:number){
+  if(me<0)return {access:null,epoch:0,room:[],team:[],captains:[]};
   const p=r.players[me];
   const clean=({author,...line}:ChatLine)=>({...line,mine:author===p.author});
   const stream=privateStream(r,p);
@@ -481,6 +498,8 @@ function visibleChat(r:Room,me:number){
 }
 
 export function act(r:Room,a:Action,now=Date.now()){
+  check(a.key!==r.watchToken,'Viewer links are read-only.',403);
+  const needsToken=!r.watchToken;
   // An existing AI pair may have an inactive thread from a different lineup.
   // Treat the two players as newly admitted, preserving other conversations.
   const upgrade=!!r.chat&&!r.chat.pairs;
@@ -498,7 +517,8 @@ export function act(r:Room,a:Action,now=Date.now()){
     ?privateGroups(r):null;
   const changed=applyAction(r,a,now);
   if(changed&&before)updateGroups(r,before);
-  return changed||upgrade;
+  if(needsToken)r.watchToken=crypto.randomUUID();
+  return changed||upgrade||needsToken;
 }
 function applyAction(r:Room,a:Action,now:number){
   check(r.rules===2,'This game used the old rules. Start a new board.',410);
@@ -530,11 +550,15 @@ function applyAction(r:Room,a:Action,now:number){
     return true;
   }
   check(seat>=0,'Your seat is no longer in this room.',403);
-  const away=now-r.players[r.owner].seen>55000;
+  if(a.action==='claimHost'){
+    check(seat!==r.owner&&hostVacant(r,now),'The room already has an active host.',409);
+    r.owner=seat;
+    r.players[seat].seen=now;
+    return true;
+  }
   const ping=now-r.players[seat].seen>14000;
   if(ping||a.action!=='sync')r.players[seat].seen=now;
-  if(away&&seat!==r.owner)r.owner=seat;
-  if(a.action==='sync'||a.action==='join')return advance(r,now)||ping||away;
+  if(a.action==='sync'||a.action==='join')return advance(r,now)||ping;
   if(a.action==='transfer'||a.action==='cancelTransfer'){
     if(a.action==='transfer'){
       const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -646,15 +670,17 @@ function suggestion(r:Room,team:number){
   const {clue,count}=hint(r,team);
   return {clue,count};
 }
-export function project(r:Room,key:string,code:string,revision:number,now=Date.now()){
-  const me=r.players.findIndex(p=>p.key===key);
-  check(me>=0,'Your seat is no longer in this room.',403);
-  const team=teamFor(r,me),t=r.turn,end=r.phase==='end',mine=t?.team===team&&!r.handoff;
-  const giver=givesClue(r,me),last=r.history.at(-1),showKey=(giver&&!r.handoff)||end;
+export function project(r:Room,key:string,code:string,revision:number,now=Date.now(),viewer=false){
+  // A viewer is never a player, including in a room with a vacant host (-1).
+  const me=viewer?-2:r.players.findIndex(p=>p.key===key);
+  if(viewer)check(!!r.watchToken&&r.watchToken===key,'Invalid viewer link.',403);
+  else check(me>=0,'Your seat is no longer in this room.',403);
+  const team=viewer?-1:teamFor(r,me),t=r.turn,end=r.phase==='end',mine=t?.team===team&&!r.handoff;
+  const giver=!viewer&&givesClue(r,me),last=r.history.at(-1),showKey=!viewer&&((giver&&!r.handoff)||end);
   const shared=!!r.black,visible=shared||mine||end;
   const winner=end?(r.winner??t!.team):undefined;
   const history=r.history.map(h=>({
-    ...(end&&h.intended?{intended:h.intended.map(word=>({
+    ...(end&&!viewer&&h.intended?{intended:h.intended.map(word=>({
       word,connection:r.format==='pictures'?undefined:clueConnection(word,h.clue),
     }))}:{}),
     team:h.team,points:h.guesses.filter(g=>g.hit).length,reason:h.reason,
@@ -669,11 +695,14 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
   const revealed=[...history.flatMap(h=>picks(h.guesses,h.team)),...(end||!t?[]:picks(guesses,t.team))];
   return {
     packs:r.packs??(r.language==='en'?['en' as const]:defaultPacks),format:r.format??'text',
-    transfer:(r.players[me].transfer?.expires??0)>now?r.players[me].transfer:undefined,
+    viewer,watchToken:viewer?undefined:r.watchToken,
+    canClaim:!viewer&&me!==r.owner&&hostVacant(r,now),
+    keepsMatch:!viewer&&canContinue(r,me),
+    transfer:!viewer&&(r.players[me].transfer?.expires??0)>now?r.players[me].transfer:undefined,
     chat:visibleChat(r,me),serverNow:now,timer:r.timer??0,gameNumber:r.gameNumber??(r.turn?1:0),
-    revision,me,team,code,giver,capacity:r.capacity??4,local:local(r),handoff:!!r.handoff,language:r.language,owner:r.owner,level:r.level,mode:r.mode,solo:r.solo,
-    lastTurn:r.handoff&&last&&(r.mode==='captain'||giver)?history.at(-1):undefined,
-    phase:r.phase,leads:r.leads,role:r.role,goals:[goal(r,0),goal(r,1)],goal:goal(r,team),score:r.found.map(x=>x.length),
+    revision,me,team,code,giver,capacity:r.capacity??4,local:local(r),handoff:!viewer&&!!r.handoff,language:r.language,owner:r.owner,level:r.level,mode:r.mode,solo:r.solo,
+    lastTurn:!viewer&&r.handoff&&last&&(r.mode==='captain'||giver)?history.at(-1):undefined,
+    phase:r.phase,leads:r.leads,role:r.role,goals:[goal(r,0),goal(r,1)],goal:viewer?0:goal(r,team),score:r.found.map(x=>x.length),
     players:r.players.map((p,i)=>({name:p.name,readyNext:!!p.readyNext,team:teamFor(r,i),online:now-p.seen<40000})),
     board:r.board,shared,winner,starter:r.starter,revealed,found:r.found[team]??[],missed:r.missed[team]??[],
     targets:giveTargets(r,team,showKey),opposing:giveTargets(r,1-team,showKey&&shared),

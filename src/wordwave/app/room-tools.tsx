@@ -51,7 +51,7 @@ export function NextGame({r,busy,send,review}:{r:View,busy:boolean,send:SendMove
       onClick={()=>send({action:'nextReady',readyNext:!ready})}>
       <Check/>{ready?'Ready!':'Ready for next game'}
     </button>}
-    {!!guests.length&&<span>{count}/{guests.length} {guests.length===1?'guest':'guests'} ready{!host?' · '+r.players[r.owner].name+' starts the game':''}</span>}
+    {!!guests.length&&<span>{count}/{guests.length} {guests.length===1?'guest':'guests'} ready{!host&&r.owner>=0?' · '+r.players[r.owner].name+' starts the game':''}</span>}
   </div>
 }
 
@@ -171,6 +171,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
 
 export function pickedBy(r:View,seat:number,team:number){
   if(r.local)return team===0?'Red team':'Blue team';
+  if(seat===-2)return 'Former player';
   if(seat<0)return 'AI';
   return r.players[seat]?.name??'Player';
 }
@@ -181,7 +182,7 @@ export function Roster({r}:{r:View}){
       <h3><UsersRound/>{color} team</h3>
       {r.mode==='captain'&&<div className="roster-row"><b><Crown/>AI Captain</b></div>}
       {r.players.map((p,i)=>p.team===team&&<div className="roster-row" key={i}>
-        <b>{p.name}{i===r.me&&<small> (you)</small>}</b>
+        <b>{p.name}{i===r.owner&&<small> · Host</small>}{i===r.me&&<small> (you)</small>}</b>
         {r.leads[team]===i?<span className="leader"><Crown/>Captain</span>:<span>Guesser</span>}
         {!p.online&&<small>Away</small>}
       </div>)}

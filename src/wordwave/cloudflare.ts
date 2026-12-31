@@ -11,7 +11,7 @@ const instructions = [
 ].join(' ')
 
 // Runs only in the server function. No room identifiers, player input or chat.
-type Outcome = 'pending' | 'accepted' | 'invalid' | `http-${number}`
+type Outcome = 'pending' | 'accepted' | 'invalid' | 'empty' | 'truncated' | 'missing' | 'error' | `http-${number}`
 export function cloudflareCaptain(account?:string, token?:string, send=fetch,
   report?:(outcome:Outcome)=>void): CaptainChoice | undefined {
   account=account?.trim()
@@ -24,7 +24,7 @@ export function cloudflareCaptain(account?:string, token?:string, send=fetch,
       signal:AbortSignal.timeout(2500),
       body:JSON.stringify({
         messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify(board)}],
-        temperature:0, max_tokens:16,
+        temperature:0, max_tokens:64, chat_template_kwargs:{enable_thinking:false},
       }),
     })
     if (!response.ok) {
@@ -32,18 +32,23 @@ export function cloudflareCaptain(account?:string, token?:string, send=fetch,
       console.warn('Wordwave Workers AI fallback', response.status)
       return 0
     }
-    const data = await response.json() as {
-      success?:boolean, result?:{choices?:{message?:{content?:unknown}}[], response?:unknown}
-    }
-    const answer = data?.result?.choices?.[0]?.message?.content ?? data?.result?.response
-    if (data?.success !== true || typeof answer !== 'string' ||
-        !/^[0-9]$/.test(answer.trim()) || Number(answer)>=board.options.length) {
-      report?.('invalid')
-      console.warn('Wordwave Workers AI fallback, invalid choice')
+    type Completion = {choices?:{message?:{content?:unknown},finish_reason?:string}[],response?:unknown}
+    const data = await response.json() as Completion & {success?:boolean, result?:Completion}
+    const result = data?.result ?? data
+    const choice = result?.choices?.[0]
+    const answer = choice?.message?.content ?? result?.response
+    const value = typeof answer==='number' || typeof answer==='string' ? String(answer).trim() : ''
+    const failure = data?.success===false ? 'error' :
+      choice?.finish_reason==='length' ? 'truncated' :
+      answer==null ? 'missing' : answer==='' ? 'empty' :
+      !/^[0-9]$/.test(value) || Number(value)>=board.options.length ? 'invalid' : undefined
+    if (failure) {
+      report?.(failure)
+      console.warn('Wordwave Workers AI fallback', failure)
       return 0
     }
     report?.('accepted')
     console.info('Wordwave Workers AI choice accepted')
-    return Number(answer)
+    return Number(value)
   }
 }

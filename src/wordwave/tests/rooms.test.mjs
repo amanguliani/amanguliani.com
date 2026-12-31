@@ -1411,3 +1411,18 @@ test('Existing win attempts show the original link count in both live and histor
   assert.equal(r.turn.team,1);
   assert.equal(view(r).history.at(-1).count,1);
 });
+
+test('Workers AI accepts wrapped and direct completions but rejects errors, truncated and out-of-range choices',async()=>{
+  const board={options:[{},{}]};
+  const completion={choices:[{message:{content:'1'},finish_reason:'stop'}]};
+  for(const [body,expected] of [
+    [completion,1],[{result:{response:1},success:true},1],
+    [{result:completion,success:false},0],
+    [{choices:[{message:{content:'1'},finish_reason:'length'}]},0],
+    [{result:{response:'2'},success:true},0],
+    [{result:{response:'-1'},success:true},0],
+  ]){
+    const choose=cloudflareCaptain('b'.repeat(32),'test',async()=>Response.json(body));
+    assert.equal(await choose(board),expected);
+  }
+});

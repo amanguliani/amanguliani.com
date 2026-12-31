@@ -1,3 +1,4 @@
+import {desiConcepts} from './desi.ts';
 import {links} from './connections.ts';
 import {themes} from './deck.ts';
 import {hindiKeyword, hindiThemes, romanize} from './hindi.ts';
@@ -83,3 +84,5 @@ export const mixedThemes=hindiThemes.map(([name,...row])=>{
 }).filter(t=>t.hi.length&&t.en.length);
 
 for(const row of links)for(const w of row.hi)if(w!=='jungle')hindiCards.add(w);
+
+for(const w of desiConcepts.keys())hindiCards.add(w);

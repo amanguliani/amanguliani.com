@@ -1,3 +1,4 @@
+import {desiDecks} from './desi.ts';
 import {textReadings} from './associations.ts';
 import {depicts,pictureConcepts,sceneTags,pictureThemes} from './pictures.ts';
 import {hindiKeyword} from './hindi.ts';
@@ -9,6 +10,7 @@ import {bridgeClues,extraReadings} from './bridges.ts';
 
 const english=new Set([...links,...mixedThemes].map(t=>t.meaning));
 const roman=new Set([...links,...mixedThemes,...pictureThemes].map(t=>t.topic).filter(t=>!english.has(t)));
+for(const deck of Object.values(desiDecks))for(const t of deck)roman.add(t.topic);
 const extra=new Set([...bridgeClues,...english,...pictureThemes.flatMap(t=>[t.meaning,t.hard])]);
 const stop=new Set('for the and with out off over under back well self made high low one two'.split(' '));
 

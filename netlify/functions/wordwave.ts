@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs'
+import { cloudflareCaptain } from '../../src/wordwave/cloudflare.ts'
 import { play } from '../../src/wordwave/api.ts'
 
 export default function handler(request: Request) {
@@ -17,5 +18,5 @@ export default function handler(request: Request) {
       })
       return result.modified
     },
-  })
+  }, cloudflareCaptain(process.env.CLOUDFLARE_ACCOUNT_ID, process.env.CLOUDFLARE_API_TOKEN))
 }

@@ -1,3 +1,4 @@
+import {desiDecks} from './desi.ts';
 import {crossReadings,englishDecks} from './english.ts';
 import {themes} from './deck.ts';
 import {decks} from './connections.ts';
@@ -18,15 +19,12 @@ export const textDecks={
 
 // Index every known reading independently of the deal. This lets a captain
 // discover new connections across the original groups as the board empties.
-const meanings=new Map<string,Set<string>>();
 const readings=new Map<string,Set<string>>();
 const roman=new Set<string>();
 function link(clues:string[],cards:string[]){
   for(const clue of clues){
-    if(!meanings.has(clue))meanings.set(clue,new Set());
     for(const card of cards){
       const key=hindiKeyword(card);
-      meanings.get(clue)!.add(key);
       if(!readings.has(key))readings.set(key,new Set());
       readings.get(key)!.add(clue);
     }
@@ -41,12 +39,23 @@ for(const deck of Object.values(englishDecks))for(const t of deck){
 }
 for(const [clue,...cards] of [...themes,...crossReadings])link([clue],cards);
 
-export const textReadings=(word:string):ReadonlySet<string>|undefined=>readings.get(hindiKeyword(word));
-export const connected=(word:string,clue:string)=>!!meanings.get(clue)?.has(hindiKeyword(word));
+// Keep cultural readings specific to actual cards. A film title should
+// not give its Bollywood association to every synonym of its translation.
+const specific=new Map<string,Set<string>>();
+for(const deck of Object.values(desiDecks))for(const t of deck){
+  roman.add(t.topic);
+  for(const word of [...t.hi,...t.en,...t.duet]){
+    const options=specific.get(word)??new Set(readings.get(hindiKeyword(word)));
+    options.add(t.topic);
+    specific.set(word,options);
+  }
+}
+export const textReadings=(word:string):ReadonlySet<string>|undefined=>specific.get(word)??readings.get(hindiKeyword(word));
+export const connected=(word:string,clue:string)=>!!textReadings(word)?.has(clue);
 
 export function textHint(targets:string[],others:string[],language:string,legal:(s:string)=>boolean,minCount:number,quality?:(clue:string)=>number){
   const counts=new Map<string,number>();
-  for(const card of targets)for(const clue of readings.get(hindiKeyword(card))??[]){
+  for(const card of targets)for(const clue of textReadings(card)??[]){
     if(language==='en'&&roman.has(clue))continue;
     counts.set(clue,(counts.get(clue)??0)+1);
   }

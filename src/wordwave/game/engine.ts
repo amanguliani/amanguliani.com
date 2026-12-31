@@ -5,7 +5,7 @@ import {canonicalHindi,type Language} from './hindi.ts';
 import {rankCards,clueRisk,newAssociation,pictureHint,clueQuality} from './bot.ts';
 import {isLevel,type Level} from './difficulty.ts';
 import {textHint,connected,clueConnection} from './associations.ts';
-import {depicts} from './pictures.ts';
+import {depicts,sceneTags} from './pictures.ts';
 import {closingHint} from './finish.ts';
 
 import {chatLength,chatLimit,defaultTimer,validTimer,type Channel,type PrivateStream,type ChatLine,type Streams} from './social.ts';
@@ -125,10 +125,10 @@ function played(r:Room,team:number,word:string){
   return r.black?r.found.some(xs=>xs.includes(word))||r.missed.some(xs=>xs.includes(word)):
     r.found[team].includes(word)||r.missed[team].includes(word);
 }
-function hint(r:Room,team:number){
+function groupHint(r:Room,team:number,excluded?:Set<string>){
   const used=new Set(r.history.map(h=>clueKey(r,h.clue)));
   const remaining=targets(r,team).filter(w=>!played(r,team,w));
-  const legal=(word:string)=>!used.has(clueKey(r,word))&&!r.board.some(w=>conflicts(w,word,r.language!=='en'));
+  const legal=(word:string)=>!excluded?.has(word)&&!used.has(clueKey(r,word))&&!r.board.some(w=>conflicts(w,word,r.language!=='en'));
   const other=r.board.filter(w=>!remaining.includes(w)&&!played(r,team,w));
   const visual=r.format==='pictures';
   const matches=visual?depicts:connected;
@@ -167,6 +167,12 @@ function hint(r:Room,team:number){
     }
     if(high>=group.count)break;
   }
+  return {best,legal,matches,remaining,other,rivals,visual};
+}
+function hint(r:Room,team:number){
+  const group=groupHint(r,team);
+  let {best}=group;
+  const {legal,matches,remaining,other,rivals,visual}=group;
   const safe=(clue:string)=>legal(clue)&&!other.some(w=>matches(w,clue));
   // Look for a finish from either side of a close race.
   if(r.black&&remaining.length>1&&best?.count!==remaining.length&&
@@ -187,6 +193,54 @@ function hint(r:Room,team:number){
     return {...best,count:remaining.length,linked:best.count};
   }
   return best;
+}
+type Option={clue:string,intended:string[]};
+export type CaptainChoice=(board:{
+  language:Language,black:string,opposing:string[],neutral:string[],options:Option[],
+  tags?:Record<string,string[]>
+})=>Promise<number>;
+
+// Called before committing a newly generated AI turn. Keep special endgame
+// calls and human suggestions local, and never replace a published clue.
+export async function refineCaptain(r:Room,choose:CaptainChoice){
+  const t=r.turn;
+  if(!t?.intended?.length||!r.black||t.linked||t.guesses.length||r.phase!=='round')return;
+  const {team}=t;
+  const open=r.board.filter(w=>!played(r,team,w));
+  const opponents=new Set(targets(r,1-team).filter(w=>open.includes(w)));
+  const own=new Set(targets(r,team));
+  const others=open.filter(w=>!own.has(w));
+  if(opponents.size===1||open.length-others.length===t.count)return;
+  const visual=r.format==='pictures';
+  const risk=(pick:Option)=>clueRisk(pick.clue,pick.intended,others,r.black,opponents,visual);
+  const options:Option[]=[{clue:t.clue,intended:t.intended}];
+  const limit=risk(options[0]);
+  const excluded=new Set([t.clue]);
+  for(let i=0;i<5&&options.length<4;i++){
+    const {best:alt}=groupHint(r,team,excluded);
+    if(!alt)break;
+    excluded.add(alt.clue);
+    if(alt.count<Math.max(1,t.count-1))break;
+    if(risk(alt)<=limit)options.push({clue:alt.clue,intended:alt.intended});
+  }
+  if(options.length<2)return;
+  const start=Date.now();
+  let index=0;
+  try{
+    index=await choose({language:r.language,black:r.black,opposing:[...opponents],
+      neutral:others.filter(w=>!opponents.has(w)&&w!==r.black),options,
+      ...(visual?{tags:Object.fromEntries(open.map(w=>[w,[...sceneTags(w)]]))}:{})});
+  }catch{
+    console.warn('Wordwave Workers AI unavailable, keeping local clue');
+  }
+  const elapsed=Math.max(0,Date.now()-start);
+  if(t.deadline)t.deadline+=elapsed;
+  if(t.due)t.due+=elapsed;
+  if(!Number.isInteger(index)||index<=0||index>=options.length)return;
+  const selected=options[index];
+  Object.assign(t,selected,{count:selected.intended.length});
+  rememberClue(r,t.clue);
+  if(teamBot(r,team))planGuesses(r,t,Date.now());
 }
 function start(r:Room,now:number){
   clearBoard(r);

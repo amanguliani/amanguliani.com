@@ -1,3 +1,4 @@
+import {desiDecks,desiConcepts} from '../game/desi.ts';
 import {hapticEvent,incomingChat} from '../app/haptics.ts';
 // Node 24. Run with node --test tests/rooms.test.mjs
 import {test,mock,beforeEach} from 'node:test';
@@ -121,7 +122,7 @@ test('5000 deals · 9 and 8 follow the starting side, one black, seven neutrals,
     assert.equal(new Set(all.map(g=>g.clue)).size,all.length);
     for(const {clue,words:cluster} of all){
       byLevel[level].add(clue);
-      assert(textDecks[level].some(t=>t.meaning===clue||t.topic===clue));
+      assert([...textDecks[level],...(mixed?desiDecks[level]:[])].some(t=>t.meaning===clue||t.topic===clue));
       assert(/^[a-z]+$/.test(clue));
       assert(!board.some(w=>conflicts(clue,w,mixed)));
       if(mixed)assert(cluster.some(w=>hindiCards.has(w))&&cluster.some(w=>!hindiCards.has(w)));
@@ -1203,4 +1204,75 @@ test('An equally tempting wrong guess costs most on black, then rival, then neut
   const risk=(black,rivals)=>clueRisk('fruit',['apple'],['banana'],black,new Set(rivals),false);
   const neutral=risk('desk',[]),rival=risk('desk',['banana']);
   assert(neutral>0&&rival>neutral&&risk('banana',[])>rival);
+});
+
+import {cloudflareCaptain} from '../cloudflare.ts';
+import {refineCaptain} from '../game/engine.ts';
+
+test('Desi cards work across levels, with cultural readings specific to the intended words',()=>{
+  assert(desiConcepts.size>=270);
+  for(const level of levels){
+    for(const theme of desiDecks[level]){
+      assert.equal(new Set(theme.hi).size,6);
+      for(const word of theme.hi){
+        assert.match(word,/^[a-z]+$/);
+        assert(hindiCards.has(word)&&connected(word,theme.topic),word);
+      }
+    }
+  }
+  assert(connected('sholay','bollywood'));
+  assert(!connected('embers','bollywood'));
+  assert(connected('vadapav','mumbai'));
+  assert(connected('jhumka','shringar'));
+});
+
+test('Cloudflare requires credentials, sends only the shortlist, and rejects arbitrary text',async()=>{
+  assert.equal(cloudflareCaptain(),undefined);
+  const account='a'.repeat(32);
+  const board={options:[{clue:'meal',intended:['bread']},{clue:'fruit',intended:['apple']}]};
+  for(const [status,content,expected] of [[200,'1',1],[200,'1. apple',0],[429,'1',0],[503,'1',0]]){
+    const choose=cloudflareCaptain(account,'private',async(url,init)=>{
+      assert(url.includes('/accounts/'+account+'/ai/run/@cf/google/gemma-4-26b-a4b-it'));
+      assert.equal(init.headers.Authorization,'Bearer private');
+      assert(init.signal instanceof AbortSignal);
+      assert.deepEqual(JSON.parse(JSON.parse(init.body).messages[1].content),board);
+      return Response.json({success:true,result:{choices:[{message:{content}}]}},{status});
+    });
+    assert.equal(await choose(board),expected);
+  }
+});
+
+test('A new AI turn can select a verified alternative, syncs do not call the model, failures preserve the local clue',async()=>{
+  const db=new MemoryRooms();
+  let prompts=[];
+  const invoke=async(action,extra={})=>{
+    const response=await play(new Request('https://test.invalid/',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,key:keys[0],name:'SecretNickname',...extra})}),db,async board=>{
+        prompts.push(board);return 1;
+      });
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  let v;
+  for(let i=0;i<15&&!prompts.length;i++)v=await invoke('solo',{role:'guess',packs:['hi']});
+  assert.equal(prompts.length,1);
+  const prompt=prompts[0];
+  assert(!JSON.stringify(prompt).includes('SecretNickname'));
+  assert.deepEqual(Object.keys(prompt).sort(),['black','language','neutral','opposing','options']);
+  const chosen=prompt.options[1];
+  assert.equal(v.turn.clue,chosen.clue);
+  assert.equal(v.turn.count,chosen.intended.length);
+  hidden(v);
+  await invoke('sync',{code:v.code});
+  assert.equal(prompts.length,1);
+  const r=(await db.read(v.code)).row.state;
+  assert.deepEqual(r.turn.intended,chosen.intended);
+  Object.assign(r.turn,prompt.options[0],{count:prompt.options[0].intended.length});
+  const original=structuredClone(r.turn);
+  let attempts=0;
+  for(const value of [-1,99,1.5,null]){
+    await refineCaptain(r,async()=>{attempts++;if(value===null)throw new Error('Timeout');return value});
+    assert.deepEqual(r.turn,original);
+  }
+  assert.equal(attempts,4);
 });

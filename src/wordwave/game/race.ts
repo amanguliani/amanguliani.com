@@ -1,3 +1,4 @@
+import {desiDecks} from './desi.ts';
 import {BOARD_SIZE,shuffle} from './deck.ts';
 import {connected,originalDecks,textDecks} from './associations.ts';
 import type {Level} from './difficulty.ts';
@@ -40,8 +41,9 @@ export function raceBoard(mixed:boolean,level:Level='casual',starter=0,
   selected:Pack[]=mixed?['en','hi']:['en'],format:CardFormat='text',recent:RecentDeal[]=[]){
   const packs=PACKS.filter(p=>selected.includes(p));
   const visual=format==='pictures';
-  const allTopics=visual?(level==='easy'?primaryThemes:pictureThemes).map(t=>({...t,meaning:level==='sharp'?t.hard:t.meaning})):
+  const base=visual?(level==='easy'?primaryThemes:pictureThemes).map(t=>({...t,meaning:level==='sharp'?t.hard:t.meaning})):
     packs.includes('en')?textDecks[level]:originalDecks[level];
+  const allTopics=visual||!mixed?base:[...base,...desiDecks[level]];
   const available=packs.length===1?Math.max(...allTopics.map(t=>t[packs[0]].length)):9;
   const key=(w:string)=>visual?pictures[w]:mixed?hindiKeyword(w):w;
   const schedule=Array.from({length:BOARD_SIZE},(_,i)=>packs[i%packs.length]);

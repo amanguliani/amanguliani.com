@@ -1,3 +1,4 @@
+import {desiConcepts} from './desi.ts';
 import {romanConcepts} from './connections.ts';
 // Native spelling, easy-to-read Roman Hindi (with common alternative spellings),
 // and a concept for the word vector model. The first term in each row is a clue.
@@ -101,5 +102,5 @@ export const hindiThemes=groups.map(row=>row.split(' ').map(parse));
 extra.split(/\s+/).forEach(parse);
 export const hindiTerm=(s:string)=>spellings.get(key(s))??nativeWords.get(s);
 export const romanize=(s:string)=>nativeWords.get(s)?.roman;
-export function hindiKeyword(s:string){return hindiTerm(s)?.meaning??romanConcepts.get(s.toLowerCase())??s}
+export function hindiKeyword(s:string){return hindiTerm(s)?.meaning??romanConcepts.get(s.toLowerCase())??desiConcepts.get(s.toLowerCase())??s}
 export function canonicalHindi(s:string){return hindiTerm(s)?.native??s}

@@ -915,20 +915,28 @@ test('Look for a real connection first, across groups. Reject a link to the blac
     if(danger==='repeat')x.turn.clue='selfie';
     actAs(x,1,'pass');
     assert.notEqual(x.turn.clue,'selfie');
-    assert.equal(x.turn.count,2);
+    assert.equal(x.turn.count,x.turn.intended.length);
+    assert.equal(x.turn.catchUp,undefined);
   }
 });
-test('A win attempt labels its actual links, grants a legal finish, and never exposes answers',()=>{
+test('A single link stays at one even with four to win and one rival left',()=>{
   const r=lateGame(['guitar','sword','onion','scarf']);
   actAs(r,1,'pass');
   const v=view(r,0);
-  assert.equal(v.turn.count,4);assert(v.turn.linked>0&&v.turn.linked<4);
-  assert.equal(clueLog(v)[0].linked,v.turn.linked);hidden(v);
-  for(const word of words(r.groups))actAs(r,0,'guess',{word});
-  assert.equal(r.phase,'end');assert.equal(r.winner,0);
-  assert.equal(view(r).history.at(-1).linked,v.turn.linked);
-  assert.equal(view(r).history.at(-1).intended.length,v.turn.linked);
-  assert.equal(clueLog(view(r))[0].linked,v.turn.linked);
+  assert.equal(v.turn.count,1);
+  assert.equal(v.turn.catchUp,undefined);
+  assert.equal(clueLog(v)[0].count,1);hidden(v);
+  actAs(r,0,'guess',{word:r.turn.intended[0]});
+  assert.equal(r.turn.team,0);
+  actAs(r,0,'guess',{word:words(r.groups).find(w=>!r.found[0].includes(w))});
+  assert.equal(r.turn.team,1);
+  assert.equal(r.history.at(-1).reason,'bonus');
+  actAs(r,1,'guess',{word:'river'});
+  assert.equal(r.phase,'end');
+  const review=view(r).history.at(-2);
+  assert.equal(review.count,1);
+  assert.equal(review.intended.length,1);
+  assert.equal(clueLog(view(r))[1].count,1);
   for(const word of ['tent','shoe','river']){
     const x=lateGame(['guitar','sword','onion','scarf']);
     actAs(x,1,'pass');actAs(x,0,'guess',{word});
@@ -936,7 +944,7 @@ test('A win attempt labels its actual links, grants a legal finish, and never ex
     else assert.equal(x.winner,1);
   }
 });
-test('With one rival card left either AI captain can finish in a single turn across all levels, formats and packs',()=>{
+test('With one rival card left both captains count only intended cards across all levels, formats and packs',()=>{
   for(const team of [0,1])for(const format of ['text','pictures'])for(const level of levels)for(let bits=1;bits<8;bits++){
     const packs=PACKS.filter((_,i)=>bits&(1<<i));
     tosses=[1-team];
@@ -948,16 +956,19 @@ test('With one rival card left either AI captain can finish in a single turn acr
     const used=r.turn.clue;
     actAs(r,1-team,'pass');
     const t=r.turn;
-    assert.equal(t.team,team);assert.equal(t.count,n);assert.notEqual(used,t.clue);
-    assert.equal(t.intended.length,t.linked??t.count);
+    assert.equal(t.team,team);assert(t.count>0&&t.count<=n);assert.notEqual(used,t.clue);
+    assert.equal(t.intended.length,t.count);
     assert(t.intended.every(w=>own.slice(0,n).includes(w)));
     assert(!JSON.stringify(view(r,team)).includes('"intended"'));
     assert(!r.board.some(w=>conflicts(w,t.clue,r.language!=='en')));
     const match=format==='text'?connected:depicts;
     assert(!match(r.black,t.clue));assert(!match(rival[0],t.clue));
-    if(n===1)assert.equal(t.linked,undefined);
-    for(const word of own.slice(0,n))actAs(r,team,'guess',{word});
-    assert.equal(r.phase,'end');assert.equal(r.winner,team);
+    assert.equal(t.linked,undefined);
+    assert.equal(t.catchUp,undefined);
+    assert.equal(view(r,team).turn.count,t.intended.length);
+    for(const word of t.intended)actAs(r,team,'guess',{word});
+    if(t.count===n)assert.equal(r.winner,team);
+    else assert.equal(r.turn.team,team);
   }
 });
 
@@ -1153,12 +1164,12 @@ test('Passing repeatedly preserves single-use AI clue associations through fallb
   const r=teams();
   for(let i=0;i<18;i++){
     const t=r.turn,own=words(t.team?r.whiteGroups:r.groups);
-    assert.equal(t.intended.length,t.linked??t.count);
+    assert.equal(t.intended.length,t.count);
     assert(t.intended.every(w=>own.includes(w)));
     actAs(r,t.team,'pass');
   }
   actAs(r,r.turn.team,'guess',{word:r.black});
-  assert(view(r).history.every(t=>t.intended.length===(t.linked??t.count)));
+  assert(view(r).history.every(t=>t.intended.length===t.count));
 });
 
 test('A fresh board clears every chat, rejects delayed sends and resets private read cutoffs',()=>{
@@ -1285,7 +1296,14 @@ test('A new AI turn can select a verified alternative, syncs do not call the mod
 test('A trailing team can close a large gap with extra correct picks, without inflating the clue',()=>{
   const red=['guitar','sword','onion','scarf','planet','mouse','clock','river','truck'];
   const blue=['book','salt','shoe','bank'];
-  const board=()=>lateGame(red,blue,'tent',['bread','rug','violin','robot','leaf','tea','fee']);
+  const board=()=>{
+    const r=lateGame(red,blue,'tent',['bread','rug','violin','robot','leaf','tea','fee']);
+    for(const [i,word] of red.slice(0,5).entries()){
+      const clue=['strings','blade','vegetable','winter','space'][i];
+      r.history.push({team:0,clue,count:1,intended:[word],guesses:[],reason:'pass'});
+    }
+    return r;
+  };
   const r=board();
   actAs(r,1,'pass');
   const v=view(r);
@@ -1313,7 +1331,7 @@ test('A trailing team can close a large gap with extra correct picks, without in
   }
 });
 
-test('Two or three rivals left or a repeatable winning run unlocks a finish for either trailing side',()=>{
+test('Even after a long opposing streak the first reply has no unearned extra picks',()=>{
   for(const team of [0,1])for(const format of ['text','pictures'])for(const left of [2,3,4]){
     tosses=[1-team];
     const r=createRoom({action:'create',mode:'captain',name:'A',key:keys[0],format,level:'sharp'},0);
@@ -1328,10 +1346,10 @@ test('Two or three rivals left or a repeatable winning run unlocks a finish for 
     }
     const v=view(r,team);
     hidden(v);
-    assert.equal(v.turn.count,own.length);
-    assert.equal(v.turn.linked??v.turn.count,r.turn.intended.length);
-    for(const word of own)actAs(r,team,'guess',{word});
-    assert.equal(r.winner,team);
+    assert.equal(v.turn.count,r.turn.intended.length);
+    assert.equal(v.turn.catchUp,undefined);
+    assert.equal(v.turn.linked,undefined);
+    assert(r.turn.intended.every(w=>own.includes(w)));
   }
 });
 
@@ -1353,10 +1371,38 @@ test('AI opening clues stay competitive after a pass or a clean sweep of the fir
         for(const word of picks)actAs(game,0,'guess',{word});
         actAs(game,0,'pass');
         assert.equal(game.turn.team,1-starter);
-        const linked=game.turn.linked??game.turn.count;
+        const linked=game.turn.count;
         assert.equal(linked,game.turn.intended.length);
         assert(Math.abs(opening.length-linked)<=1);
       }
     }
   }
+});
+
+
+test('Catch-up picks count distinct unfinished earlier targets only, without exposing them',()=>{
+  const r=lateGame(['guitar','sword','onion','scarf','planet','mouse']);
+  const prior=(team,clue,intended)=>({team,clue,count:intended.length,intended,guesses:[],reason:'pass'});
+  r.history.push(prior(0,'strings',['guitar']),prior(0,'music',['guitar']),
+    prior(0,'weapon',['sword']),prior(0,'vegetable',['onion']),prior(0,'space',['planet']),
+    prior(1,'winter',['scarf']));
+  r.found[0]=['planet'];
+  actAs(r,1,'pass');
+  const v=view(r);
+  hidden(v);
+  assert.equal(v.turn.count,r.turn.intended.length);
+  assert.equal(v.turn.catchUp,new Set([...r.turn.intended,'guitar','sword','onion']).size);
+  assert.equal(clueLog(v)[0].count,v.turn.count);
+});
+
+test('Existing win attempts show the original link count in both live and historical clues',()=>{
+  const r=lateGame(['guitar','sword','onion','scarf']);
+  actAs(r,1,'pass');
+  Object.assign(r.turn,{count:4,linked:1});
+  assert.equal(view(r).turn.count,1);
+  assert.equal(clueLog(view(r))[0].count,1);
+  actAs(r,0,'guess',{word:'guitar'});
+  actAs(r,0,'guess',{word:'sword'});
+  assert.equal(r.turn.team,1);
+  assert.equal(view(r).history.at(-1).count,1);
 });

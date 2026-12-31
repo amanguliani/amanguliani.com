@@ -194,11 +194,14 @@ function hint(r:Room,team:number){
     check(fresh.clue,'No unused clues remain. Start a fresh board.');
     best=fresh;
   }
-  // Keep the number genuinely linked separate from optional guesses.
-  if(chase&&threatened&&remaining.length>best.count){
-    return {...best,count:remaining.length,linked:best.count};
+  // A clue's number always describes its own cards. Only unfinished
+  // earlier clues from this team can extend play beyond the normal bonus.
+  if(chase){
+    const prior=new Set(r.history.flatMap(h=>h.team===team&&h.clue?h.intended??[]:[]));
+    const unfinished=remaining.filter(w=>prior.has(w)&&!best.intended.includes(w));
+    const limit=Math.min(threatened?remaining.length:behind,best.count+unfinished.length);
+    if(limit>best.count+1)return {...best,catchUp:limit};
   }
-  if(chase&&behind>best.count+1)return {...best,catchUp:behind};
   return best;
 }
 type Option={clue:string,intended:string[]};
@@ -333,9 +336,9 @@ function planGuesses(r:Room,t:Turn,now:number){
   const strength=opponent?r.level:'sharp';
   const ranked=rankCards(t.clue,open,strength,Math.random,r.format==='pictures');
   t.plan=ranked.slice(0,t.linked??t.count);
-  // Revisit unfinished public clues for a bonus or the rest of a win attempt.
+  // Revisit unfinished public clues for optional picks.
   // The guesser never receives the captain's list of targets.
-  const limit=t.catchUp??(t.linked?t.count:t.count+1);
+  const limit=t.catchUp??t.count+1;
   for(let i=r.history.length-1;i>=0&&t.plan.length<limit;i--){
     const prior=r.history[i];
     if(prior.team!==t.team||!prior.clue)continue;
@@ -346,10 +349,6 @@ function planGuesses(r:Room,t:Turn,now:number){
     const picks=rankCards(prior.clue,extras,strength,Math.random,r.format==='pictures');
     t.plan.push(...picks.slice(0,Math.min(missing,limit-t.plan.length)));
   }
-  // Only take blind risks as a last resort. An earlier comeback opportunity
-  // is optional for the robot too, once it has exhausted prior clues.
-  const lastChance=goal(r,1-t.team)-r.found[1-t.team].length===1;
-  if(lastChance&&t.plan.length<t.count)t.plan.push(...ranked.filter(w=>!t.plan.includes(w)).slice(0,t.count-t.plan.length));
   delete t.deadline;
   t.due=now+(opponent?1250:950);
 }
@@ -376,7 +375,8 @@ function reveal(r:Room,t:Turn,seat:number,word:string,now:number){
   r.found[side].push(word);
   if(r.found[side].length===goal(r,side))return finish(r,t,'win',now,side);
   if(side!==team)return finish(r,t,'opponent',now);
-  if(t.guesses.length===(t.catchUp??t.count+1))finish(r,t,'bonus',now);
+  // Old in-flight win attempts used count as the goal, linked as the clue.
+  if(t.guesses.length>=(t.catchUp??(t.linked??t.count)+1))finish(r,t,'bonus',now);
   else if(seat<0&&t.plan.length===0)finish(r,t,'pass',now);
 }
 // Advance once, when the first authenticated request observes expiry.
@@ -658,8 +658,8 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
       word,connection:r.format==='pictures'?undefined:clueConnection(word,h.clue),
     }))}:{}),
     team:h.team,points:h.guesses.filter(g=>g.hit).length,reason:h.reason,
-    clue:shared||h.team===team||end?h.clue:'',count:shared||h.team===team||end?h.count:0,
-    ...(h.linked&&(shared||h.team===team||end)?{linked:h.linked}:{}),
+    // Older rooms stored a win target in count and the clue size in linked.
+    clue:shared||h.team===team||end?h.clue:'',count:shared||h.team===team||end?(h.linked??h.count):0,
     guesses:shared||h.team===team||end?h.guesses:[]
   }));
   const guesses=t&&visible?t.guesses:[];
@@ -679,7 +679,7 @@ export function project(r:Room,key:string,code:string,revision:number,now=Date.n
     targets:giveTargets(r,team,showKey),opposing:giveTargets(r,1-team,showKey&&shared),
     black:showKey?r.black:undefined,
     turn:t?{id:t.id,team:t.team,computer:!!t.due,deadline:t.deadline??0,pausedMs:t.pausedMs??0,
-      clue:visible?t.clue:'',count:visible?t.count:0,...(visible&&t.linked?{linked:t.linked}:{}),
+      clue:visible?t.clue:'',count:visible?(t.linked??t.count):0,
       ...(visible&&t.catchUp?{catchUp:t.catchUp}:{}),guesses,
       suggestion:r.mode==='bot'&&r.players.length===1&&giver&&mine&&!t.clue&&!end?suggestion(r,team):undefined}:null,
     history

@@ -161,7 +161,7 @@ function Help({language}:{language:Language}){
     <p><b>Turn timer</b> gives a human captain the full time to send a clue. The clock resets when the clue arrives. Guessers share that second countdown, including the bonus guess. With AI captains, guessing starts immediately. At zero the turn ends. Passing a shared device pauses the clock.</p>
     <p>Tap either score to see both teams. All chat channels clear when a new game starts. <b>General</b> is open to everyone in the room. The two human captains share <b>Captains</b> chat. Two or more guessers on the same side get private <b>Team</b> chat. With an AI captain, both players on a two-person team can chat. Human captains can’t read Team chat.</p>
     <p>After the game, guests can mark themselves ready. The host can start the next game at any time with the same teams and settings.</p>
-    <p><b>Playing catch-up?</b> When you trail by three or more cards, your AI captain gives you enough guesses to draw level. If you’re behind and your rivals have three or fewer left or could finish by repeating their last turn, you can go for the win. If one clue can’t cover every remaining card, “to win” shows your goal and “linked” shows how many match the clue. Revisit earlier clues or stop at any time. A wrong guess still ends the turn.</p>
+    <p><b>Playing catch-up?</b> The number beside an AI clue is how many cards that clue connects. You can take one bonus guess. If you’re behind, unfinished clues from earlier turns can give you more optional guesses. Revisit your clues or stop at any time. A wrong guess still ends the turn.</p>
     <p><b>Giving clues?</b> Tap your highlighted words or pick a number. Use one word that isn’t on the board. Any of your team’s hidden words can score.</p>
     <p><a className="tech-link" href="/wordwave/docs/guide.html" target="_blank" rel="noopener noreferrer">Original Wordwave technical guide</a></p>
   </div>
@@ -249,8 +249,8 @@ function Lobby({r,send,busy,copy,remove}:{copy:()=>void,remove:(n:number)=>void}
   </section>
 }
 const reasonText={timeout:'Time’s up',miss:'Neutral card',bonus:'Bonus hit',pass:'Turn ended',win:'All words found',black:'Black card · Game over',opponent:'Point to the other team'};
-function clueLabel(entry:{clue:string,count:number,linked?:number}){
-  return pretty(entry.clue)+' · '+entry.count+(entry.linked?' to win · '+entry.linked+' linked':'');
+function clueLabel(entry:{clue:string,count:number}){
+  return pretty(entry.clue)+' · '+entry.count;
 }
 function Recap({r,index}:{r:View,index:number}){
   const live=index===r.history.length;
@@ -295,7 +295,6 @@ function ClueReview({entry,picturesMode}:{entry:View['history'][number],pictures
         </div>
         {hits.has(word)?<span className="aqua"><Check/>Found</span>:<span>Missed</span>}
       </div>)}
-    {entry.linked&&<p>I asked for {entry.count} to win. My clue covered {entry.linked}. The rest were extra guesses.</p>}
     {extra.length>0&&<p>Also found this turn · {extra.map(pretty).join(', ')}</p>}
   </div>
 }
@@ -326,7 +325,7 @@ function GameLog({r,initial,close}:{r:View,initial:'clues'|'history',close:()=>v
             <span>{teams[c.team]} · {c.giver}</span>
             {c.live?<strong>Now</strong>:<small>Turn {c.number}</small>}
           </div>
-          <div className="clue-text"><b>{pretty(c.clue)}</b>{c.linked?<small>{c.count} to win · {c.linked} linked</small>:<span aria-label={c.count+(c.count===1?' card':' cards')}>{c.count}</span>}</div>
+          <div className="clue-text"><b>{pretty(c.clue)}</b><span aria-label={c.count+(c.count===1?' card':' cards')}>{c.count}</span></div>
           {r.phase==='end'&&<ClueReview entry={r.history[c.number-1]} picturesMode={r.format==='pictures'}/>}
         </li>)}
       </ol>:<p className="empty-log">The first clue will appear here as soon as it’s given.</p>}
@@ -398,9 +397,8 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
   const progress=step+' of '+t.count+' correct';
   const revisit=<button className="revisit" onClick={clues} aria-haspopup="dialog" title="See all clues">Revisit</button>;
   const bonusPrompt=canRevisit?<>Bonus guess · {revisit} or stop</>:'Bonus guess · Take one more or stop';
-  const extra=t.catchUp??(t.linked?t.count:0);
-  const finishPrompt=extra?<>{t.catchUp?extra-step+' to tie':step?extra-step+' left':'Go for the win'} · {step<(t.linked??t.count)?
-    (t.linked??t.count)+' linked':'Optional picks'}{canRevisit&&<> · {revisit}</>}</>:null;
+  const extra=t.catchUp&&step>=t.count?t.catchUp-step:0;
+  const catchUpPrompt=extra>0?<>{extra} optional {extra===1?'pick':'picks'} · {revisit} or stop</>:null;
   function browse(delta:number){
     if(zoom)setZoom({index:(zoom.index+delta+r.board.length)%r.board.length,step});
   }
@@ -410,7 +408,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
     focus&&focus===r.black?'Black card':focusTeam!==null?(teams[focusTeam]==='You'?'Your card':teams[focusTeam]+' card'):r.black?'Neutral card':'';
   const advice=ask?(marked.length?marked.length+' selected · Only you can see your picks.':visual?'Tap a picture to zoom and select your cards.':'Tap your team’s cards to set the number.'):
     !t.clue?'Waiting for a clue…':
-    finishPrompt?finishPrompt:guess?bonus?bonusPrompt:step?progress+' · Pick another card':visual?'Tap to zoom. Confirm to guess.': 'Pick one at a time. Avoid the black card.':
+    catchUpPrompt?catchUpPrompt:guess?bonus?bonusPrompt:step?progress+' · Pick another card':visual?'Tap to zoom. Confirm to guess.': 'Pick one at a time. Avoid the black card.':
     bonus?'One bonus guess available.':step?step+' of '+t.count+' correct':t.computer?'Waiting for the computer’s pick…':'Waiting for a pick…';
   const scheme='captains '+((r.winner??t.team)===1?'blue-turn':'red-turn');
   if(r.handoff)return <section className={'match race pass-device '+scheme}>
@@ -451,7 +449,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
       {end?<><h1><Trophy className="gold"/>{winningTeam==='You'?'You win!':winningTeam+' wins!'}</h1>
         {last&&<p className={'highlight '+(last.reason==='black'?'fatal':'')}>{last.reason==='black'&&<Skull size={16}/>}<TurnSummary r={r} entry={last}/></p>}
         <NextGame r={r} busy={busy} send={send} review={clues}/></>:
-        <><h1>{ask?'Give a clue':t.clue?<><span>{pretty(t.clue)}</span><b className={'count-pill'+(t.linked?' win-target':'')}>{t.count}{t.linked?' to win':''}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
+        <><h1>{ask?'Give a clue':t.clue?<><span>{pretty(t.clue)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
           <p className={bonus||extra?'bonus':''}>{(bonus||!!extra)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>
     <div className="board square" role="group" aria-label={visual?'5 by 5 picture board':'5 by 5 word board'}>

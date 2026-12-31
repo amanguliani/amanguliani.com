@@ -176,7 +176,6 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
 /* Phase names stay next to the main countdown. Compact popovers use its title. */
 .clock-phase{display:none}
 .captain-caption .clock-phase{display:inline;font-size:.84em}
-.race .count-pill.win-target{font-size:.64em;padding:4px 11px;height:auto;line-height:1.35;white-space:nowrap}
 .clue-text small{color:var(--accent);font-size:.85rem;white-space:nowrap}
 @media(max-width:375px){.clue-text:has(small){flex-wrap:wrap;gap:4px}}
 .guide a.tech-link{color:var(--mint);text-decoration:underline;text-underline-offset:3px;font-weight:800}

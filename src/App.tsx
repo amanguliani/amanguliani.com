@@ -185,6 +185,10 @@ function App() {
 
   const handleCommand = (cmdStr: string) => {
     const command = cmdStr.toLowerCase().trim();
+    if (command.includes('wordwave') || command.includes('codenames')) {
+      window.location.assign('/wordwave');
+      return;
+    }
     setInputValue(cmdStr);
 
     const personalKeywords = ['age', 'old are you', 'birthday', 'favorite', 'favourite', 'hobby', 'hobbies',
@@ -388,7 +392,8 @@ function App() {
             <span onClick={() => { setInputValue('blog'); setSelectedPostId(null); setSelectedPaperNumber(null); navigateTo('blog'); }}> Blog</span>,
             <span onClick={() => { setInputValue('paper path'); setSelectedPostId('llm-paper-path-going-deeper'); setSelectedPaperNumber(null); navigateTo('blog'); }}> Paper Path</span>,
             <span onClick={() => { setInputValue('connect with me'); navigateTo('connect'); }}> Connect</span>,
-            <span onClick={() => { setInputValue('play my fav word game'); navigateTo('bullseye'); }}> Play a game</span>
+            <span onClick={() => { setInputValue('play my fav word game'); navigateTo('bullseye'); }}> Bulls Eye</span>,
+            <a href="/wordwave">Wordwave</a>
           </p>
         )}
         {showPalmReading && (

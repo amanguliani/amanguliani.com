@@ -7,7 +7,7 @@ export interface SearchEntry {
   text: string;       // searchable content (lowercased internally)
   label: string;      // what to display in the dropdown
   category: string;   // e.g. "About", "Resume", "Connect", "Blog", "Navigation"
-  route: 'about' | 'resume' | 'connect' | 'bullseye' | 'astrology' | 'blog';
+  route: 'wordwave' | 'about' | 'resume' | 'connect' | 'bullseye' | 'astrology' | 'blog';
   icon: string;       // emoji to display
   targetId?: string;  // optional post or section ID
   paperNumber?: string; // optional paper # inside LLM Paper Path
@@ -48,6 +48,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
     targetId: 'llm-paper-path-going-deeper',
   },
   { text: 'connect with me contact social email linkedin', label: 'Connect with Me', category: 'Navigation', route: 'connect', icon: '🤝' },
+  { text: 'play wordwave codenames multiplayer word picture game', label: 'Play Wordwave', category: 'Navigation', route: 'wordwave', icon: '🌊' },
   { text: 'play my fav word game bulls eye bullseye game', label: 'Play Bulls Eye', category: 'Navigation', route: 'bullseye', icon: '🎯' },
 
   // Blog Posts

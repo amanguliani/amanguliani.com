@@ -223,6 +223,7 @@
   animation: fadeIn 0.5s ease;
 }
 
+.search-hints a,
 .search-hints span {
   color: var(--primary-color);
   cursor: pointer;
@@ -232,6 +233,7 @@
   transition: all 0.2s ease;
 }
 
+.search-hints a:hover,
 .search-hints span:hover {
   text-decoration-color: var(--primary-color);
 }

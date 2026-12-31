@@ -1,0 +1,56 @@
+import { ROOM_LIMIT } from './game/players.ts';
+
+import { act, createRoom, project, Problem, type Room, type Action } from './game/engine.ts';
+
+const alphabet='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+const expired=()=>new Problem('Room not found or expired. Check your invite code.',404);
+export const ttl=24*60*60*1000;
+export type Row = {revision:number, updated:number, state:Room|null}
+export interface Rooms {
+  read(code:string):Promise<{row:Row,etag:string}|null>
+  save(code:string,row:Row,etag?:string):Promise<boolean>
+}
+export async function play(request:Request, rooms:Rooms){
+  if(request.method!=='POST')return reply({error:'POST required.'},405);
+  try {
+    if (!request.headers.get('content-type')?.startsWith('application/json'))return reply({error:'JSON required.'},415);
+    const body=await request.text();
+    if(body.length>1200)return reply({error:'Move too long.'},413);
+    const a:Action=JSON.parse(body);
+    if(typeof a?.key!=='string'||!/^[a-f0-9-]{36}$/.test(a.key))throw new Problem('Invalid session.');
+
+    const now=Date.now();
+    if(a.action==='create'||a.action==='solo'){
+      const r=createRoom(a,now);
+      for(let attempt=0;attempt<4;attempt++){
+        const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%alphabet.length]).join('');
+        if(await rooms.save(code,{revision:1,updated:now,state:r})) return reply(project(r,a.key,code,1));
+      }
+      throw new Problem('Could not create a room. Please try again.',503);
+    }
+    const code=String(a.code||'').toUpperCase().trim();
+    if(!/^[A-Z0-9]{6}$/.test(code))throw expired();
+    // Recheck both the clock and authorization on every conflicting write.
+    for(let attempt=0;attempt<ROOM_LIMIT+2;attempt++){
+      const data=await rooms.read(code);
+      const now=Date.now();
+      if(!data?.row.state||data.row.updated<now-ttl) throw expired();
+      const {row,etag}=data;
+      const r=data.row.state;
+      const changed=act(r,a,now);
+      if(!changed) return reply(project(r,a.key,code,row.revision,now));
+      // An empty room becomes a tombstone so a concurrent join cannot be deleted.
+      if(await rooms.save(code,{revision:row.revision+1,updated:now,state:r.players.length?r:null},etag)){
+        if(a.action==='leave')return reply({left:true});
+        return reply(project(r,a.key,code,row.revision+1,now));
+      }
+    }
+    throw new Problem('The room is busy. Try your move again.',409);
+  } catch(err) {
+    if(err instanceof Problem)return reply({error:err.message},err.status);
+    if(err instanceof SyntaxError)return reply({error:'Invalid game request.'},400);
+    console.error('Game service error',err instanceof Error?err.message:'Unknown');
+    return reply({error:'The room service is unavailable. Please retry.'},503);
+  }
+}

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="812" viewBox="0 0 1180 812" role="img" aria-labelledby="title desc">
+  <title id="title">Wordwave multiplayer architecture</title>
+  <desc id="desc">Browsers post moves and sync requests to the game API in a Cloudflare Worker. The API reads and conditionally updates one room in D1. The rules engine validates players, advances the timer and consults a local clue engine. A role-specific response limits hidden cards and private chat before data returns to the browser.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 11 6 1 11Z" fill="#17776e"/>
+    </marker>
+    <style>
+      text{font-family:Arial,'Liberation Sans',sans-serif;fill:#173545}
+      .title{font-size:32px;font-weight:700;letter-spacing:-.9px}
+      .section{font-size:15px;font-weight:700;letter-spacing:2.1px;fill:#13766b}
+      .name{font-size:23px;font-weight:700;letter-spacing:-.4px}
+      .detail{font-size:18px;fill:#436072}
+      .flow{font-size:16px;fill:#146b62;font-weight:700}
+      .wire{fill:none;stroke:#17776e;stroke-width:2.75;marker-end:url(#arrow)}
+      .box{fill:white;stroke:#c0d8d7;stroke-width:1.6}
+      .pale{fill:#c9dfe6}
+    </style>
+  </defs>
+  <rect width="1180" height="812" rx="24" fill="#f8faf9"/>
+  <g transform="translate(40 26)" stroke="#007666" stroke-width="6" stroke-linecap="round">
+    <path d="M0 14v8M10 7v22M20 0v36M30 8v20M40 14v8"/>
+  </g>
+  <text class="title" x="98" y="56">Wordwave</text>
+  <text class="section" x="1140" y="50" text-anchor="end">MULTIPLAYER ARCHITECTURE</text>
+  <rect x="38" y="88" width="1104" height="104" rx="18" fill="#173545"/>
+  <g transform="translate(65 115)" stroke="#96ead7" stroke-width="2.8" fill="none">
+    <rect width="59" height="40" rx="5"/><path d="M25 40v9M13 49h24"/>
+    <rect x="43" y="13" width="24" height="39" rx="4" fill="#173545"/><path d="M52 46h6"/>
+  </g>
+  <text x="164" y="131" class="name" style="fill:white">Player browsers</text>
+  <text x="164" y="162" class="detail pale">React 19 · Board, chat and countdowns</text>
+  <circle cx="751" cy="127" r="7" fill="#ff828d"/><circle cx="773" cy="127" r="7" fill="#87b9ff"/>
+  <text x="796" y="134" style="fill:white;font-size:20px;font-weight:bold">Red and Blue</text>
+  <text class="detail pale" x="744" y="162">One private seat per browser profile</text>
+  <path d="M58 277H1122Q1142 277 1142 297V747Q1142 767 1122 767H430Q410 767 410 747V564Q410 553 399 553H58Q38 553 38 533V297Q38 277 58 277Z" fill="#e6f4ef" stroke="#b7d9ce" stroke-width="1.5"/>
+
+
+  <g class="wire">
+    <path d="M192 193v146"/>
+    <path d="M982 340V194"/>
+    <path d="M382 418h47"/>
+    <path d="M750 418h47"/>
+    <path d="M222 507v75" marker-start="url(#arrow)"/>
+    <path d="M591 507v75" marker-start="url(#arrow)"/>
+  </g>
+
+
+
+  <text x="223" y="312" class="section">CLOUDFLARE WORKER  /  TYPESCRIPT + VINEXT</text>
+  <text x="211" y="225" class="flow">POST /api/game</text>
+  <text x="211" y="248" class="detail">Move or sync request</text>
+  <text x="965" y="225" text-anchor="end" class="flow">Filtered JSON</text>
+  <text x="965" y="248" text-anchor="end" class="detail">Updated state for this player</text>
+  <rect x="64" y="342" width="317" height="162" rx="16" class="box"/>
+  <rect x="432" y="342" width="317" height="162" rx="16" class="box"/>
+  <rect x="800" y="342" width="316" height="162" rx="16" class="box"/>
+  <g class="name">
+    <text x="87" y="385">Game API</text>
+    <text x="455" y="385">Rules engine</text>
+    <text x="823" y="385">Player view</text>
+  </g>
+  <g class="detail">
+    <text x="87" y="421">Loads the room and checks</text><text x="87" y="447">the seat. Retries a move if</text><text x="87" y="473">another write wins the race.</text>
+    <text x="455" y="421">Validates turns and picks.</text><text x="455" y="447">Applies deadlines, scoring</text><text x="455" y="473">and chat permissions.</text>
+    <text x="823" y="421">Shares clues and picks.</text><text x="823" y="447">Filters the answer key and</text><text x="823" y="473">private chat by role.</text>
+  </g>
+
+  <rect x="64" y="585" width="317" height="158" rx="16" fill="#f2f6ff" stroke="#bed0e9" stroke-width="1.6"/>
+  <rect x="432" y="585" width="684" height="158" rx="16" class="box"/>
+
+  <text x="239" y="542" class="flow">Read / write</text>
+  <text x="608" y="542" class="flow">Choose a clue or rank guesses</text>
+  <text x="87" y="625" class="name">Cloudflare D1</text>
+  <text x="87" y="661" class="detail">One row per room</text><text x="87" y="687" class="detail">State, revision, last update</text><text x="87" y="713" class="detail">24-hour inactivity limit</text>
+  <text x="455" y="625" class="name">Local AI and game data</text>
+  <text x="455" y="661" class="detail">The captain considers both scores, card links and risks.</text>
+  <text x="455" y="687" class="detail">The guessing bot ranks only publicly available cards.</text>
+  <text x="455" y="713" class="detail">Word packs · Picture tags · Bundled word vectors</text>
+</svg>

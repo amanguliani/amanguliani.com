@@ -1,5 +1,7 @@
 # Proxy horoscope API to bypass CORS
 /horoscope-api/*  https://freehoroscopeapi.com/:splat  200
 
+/api/game  /.netlify/functions/wordwave  200
+
 # SPA fallback — serve index.html for all routes
 /*  /index.html  200

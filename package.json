@@ -7,9 +7,11 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:wordwave": "node --test src/wordwave/tests/rooms.test.mjs"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.15",
     "lucide-react": "^1.14.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"

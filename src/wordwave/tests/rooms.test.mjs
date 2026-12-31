@@ -1,0 +1,965 @@
+// Node 24. Run with node --test tests/rooms.test.mjs
+import {test,mock,beforeEach} from 'node:test';
+import assert from 'node:assert/strict';
+import {play} from '../api.ts';
+import {MemoryRooms} from '../memory.ts';
+import {readFileSync} from 'node:fs';
+import {createRoom,act,project} from '../game/engine.ts';
+import {rankCards} from '../game/bot.ts';
+
+const rooms=new MemoryRooms();
+const POST=request=>play(request,rooms);
+// Pin only the starter draw for scripted games. Card shuffles and IDs stay random.
+let tosses=[];
+const randomBytes=crypto.getRandomValues.bind(crypto);
+mock.method(crypto,'getRandomValues',arr=>arr.length===1?arr.fill(tosses.shift()??0):randomBytes(arr));
+beforeEach(()=>{tosses=[]});
+const keys=Array.from({length:14},()=>crypto.randomUUID());
+const call=async(i,action,params={},status=200)=>{
+  const res=await POST(new Request('https://test.invalid/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:keys[i],name:'Player'+i,action,...params})}));
+  const body=await res.json();
+  assert.equal(res.status,status,JSON.stringify(body)); return body;
+};
+import {raceBoard,conflicts} from '../game/race.ts';
+import {hindiCards} from '../game/mixed.ts';
+import {hindiKeyword} from '../game/hindi.ts';
+const solo=role=>createRoom({action:'solo',name:'Guest',key:keys[0],role},0);
+const actAs=(r,i,action,part={},now=0)=>act(r,{action,key:keys[i],id:r.turn?.id,step:r.turn?.guesses.length,...part},now);
+const view=(r,i=0)=>project(r,keys[i],'AAAAAA',1,0);
+const hidden=(v)=>{
+  assert.deepEqual(v.targets,[]);assert.deepEqual(v.opposing,[]);assert.equal(v.black,undefined);
+  assert.equal(v.turn.suggestion,undefined);
+  for(const forbidden of ['groups','whiteGroups','plan','due','secretHint','answer','keys'])assert(!JSON.stringify(v).includes('"'+forbidden+'":'));
+  assert(keys.every(k=>!JSON.stringify(v).includes(k)));
+};
+test('Six-person shared play rejects stale simultaneous guesses, unauthorized actions and extra guests',async()=>{
+  const {code}=await call(0,'create',{mode:'duo',capacity:6});
+  for(let i=1;i<6;i++)await call(i,'join',{code});
+  for(let i=0;i<6;i++)await call(i,'team',{code,team:i<3?0:1});
+  await call(6,'join',{code},400);await call(6,'sync',{code},403);
+  await call(1,'start',{code},400);await call(1,'leader',{code,seat:1},400);
+  const v=await call(0,'start',{code}),{id}=v.turn;
+  assert.equal(v.players.length,6);
+  await call(2,'clue',{code,id,clue:'oasis',count:4},400);
+  await call(0,'clue',{code,id,clue:'oasis',count:4});
+  await call(0,'guess',{code,id,word:v.targets[0],step:0},400);
+  for(const i of [1,2,4,5])hidden(await call(i,'sync',{code}));
+  const simultaneous=await Promise.allSettled([1,2].map(i=>call(i,'guess',{code,id,word:v.targets[i],step:0})));
+  assert.equal(simultaneous.filter(x=>x.status==='fulfilled').length,1);
+  assert.match(simultaneous.find(x=>x.status==='rejected').reason.message,/teammate just played/);
+  assert(rooms.collisions>0);
+  let current=await call(1,'sync',{code});
+  assert.equal(current.turn.guesses.length,1);
+  await call(1,'guess',{code,id,step:0,word:v.targets[3]},409);
+  current=await call(1,'guess',{code,id,step:1,word:v.targets[3]});
+  assert.equal(current.score[0],2);
+  current=await call(1,'pass',{code,id,step:2});assert.equal(current.turn.team,1);
+  await call(1,'leave',{code});
+  assert.equal((await call(0,'sync',{code})).phase,'lobby');
+});
+test('Host transfer, team selection and no co-op multiplayer option',async()=>{
+  await call(0,'create',{mode:'bot'},400);
+  const r=createRoom({key:keys[0],name:'A',action:'create',language:'en',mode:'captain'},0);
+  actAs(r,0,'settings',{level:'sharp'});
+  assert.throws(()=>actAs(r,0,'settings',{mode:'bot'}));
+  actAs(r,1,'join',{name:'B'});
+  actAs(r,0,'team',{team:1});actAs(r,1,'team',{team:0});
+  actAs(r,1,'sync',{},58000);assert.equal(r.owner,1);
+  actAs(r,1,'start',{},58002);
+  assert.equal(view(r,1).team,0);hidden(view(r));
+});
+test('Roman Hindi spelling variants and English produce equivalent guesses',()=>{
+  const pool=['chhaata','cloud','kela','guitar','ghadi','taalaab','sword'];
+  const top=clue=>rankCards(clue,pool,'sharp',()=>.5).slice(0,2).sort();
+  for(const clue of ['Baarish','Barish','Rain'])assert.deepEqual(top(clue.toLowerCase()),['chhaata','cloud']);
+});
+test('Lobby choice controls four-player roles and can change before start',async()=>{
+  const {code}=await call(0,'create',{mode:'duo'});
+  for(let i=1;i<4;i++)await call(i,'join',{code});
+  for(let i=0;i<4;i++)await call(i,'team',{code,team:Math.floor(i/2)});
+  await call(2,'settings',{mode:'captain',code},400);
+  let v=await call(0,'settings',{mode:'captain',code});
+  assert.deepEqual(v.leads,[-1,-1]);
+  assert.deepEqual(v.players.map(p=>p.team),[0,0,1,1]);
+  v=await call(0,'start',{code});
+  assert(!v.giver&&v.turn.clue);
+  await call(0,'lobby',{code});
+  v=await call(0,'settings',{mode:'duo',code});
+  assert.deepEqual(v.leads,[0,2]);
+  assert.deepEqual(v.players.map(p=>p.team),[0,0,1,1]);
+  v=await call(0,'start',{code});
+  assert(v.giver&&!v.turn.clue&&v.targets.length===9);
+  assert.equal((await call(2,'sync',{code})).giver,true);
+  for(const i of [1,3])hidden(await call(i,'sync',{code}));
+});
+import {decks} from '../game/connections.ts';
+const words=groups=>groups.flatMap(g=>g.words);
+const teams=(size=2,mode='captain',level='casual')=>{
+  const r=createRoom({key:keys[0],name:'Player0',action:'create',mode,level,capacity:size},0);
+  for(let i=1;i<size;i++)actAs(r,i,'join',{name:'Player'+i});
+  for(let i=0;i<size;i++)actAs(r,i,'team',{team:mode==='duo'?Math.floor(i/Math.ceil(size/2)):i%2});
+  actAs(r,0,'start');
+  return r;
+};
+const neutral=r=>r.board.find(w=>![...words(r.groups),...words(r.whiteGroups),r.black].includes(w));
+
+test('5000 deals · 9 and 8 follow the starting side, one black, seven neutrals, legal clues and balanced languages',()=>{
+  const byLevel={casual:new Set(),sharp:new Set()};
+  for(const level of ['casual','sharp'])for(const mixed of [false,true])for(let n=0;n<1250;n++){
+    const starter=n%2;
+    const {board,groups,whiteGroups,black}=raceBoard(mixed,level,starter);
+    const all=[...groups,...whiteGroups],targets=words(all);
+    assert.equal(board.length,25);
+    assert.equal(new Set(mixed?board.map(hindiKeyword):board).size,25);
+    assert.equal(board.filter(w=>hindiCards.has(w)).length,mixed?12:0);
+    assert.equal(words(groups).length,9-starter);assert.equal(words(whiteGroups).length,8+starter);
+    assert.equal(new Set([...targets,black]).size,18);
+    assert([...targets,black].every(w=>board.includes(w)));
+    assert.equal(board.filter(w=>w!==black&&!targets.includes(w)).length,7);
+    assert.equal(new Set(all.map(g=>g.clue)).size,all.length);
+    for(const {clue,words:cluster} of all){
+      byLevel[level].add(clue);
+      assert(decks[level].some(t=>t.meaning===clue||t.topic===clue));
+      assert(/^[a-z]+$/.test(clue));
+      assert(!board.some(w=>conflicts(clue,w,mixed)));
+      if(mixed)assert(cluster.some(w=>hindiCards.has(w))&&cluster.some(w=>!hindiCards.has(w)));
+    }
+    assert(board.every(w=>/^[a-z]+$/.test(w)));
+  }
+  for(const level of ['casual','sharp'])assert(byLevel[level].size>=35);
+});
+for(const size of [2,3,4])test('AI Captain has public live picks with '+size+' players, no leaked key and no replay',()=>{
+  const r=teams(size),first=view(r,0);
+  assert.deepEqual(first.goals,[9,8]);assert.deepEqual(first.leads,[-1,-1]);
+  assert(first.turn.clue&&!first.turn.computer);
+  for(let i=0;i<size;i++){
+    const v=view(r,i);hidden(v);assert.equal(v.team,i%2);
+    assert.deepEqual(v.turn,first.turn);
+  }
+  assert.throws(()=>actAs(r,0,'clue',{clue:'testing',count:3}));
+  assert.throws(()=>actAs(r,1,'guess',{word:r.black}));
+  const w=words(r.groups)[0];
+  actAs(r,0,'guess',{word:w});
+  assert.throws(()=>actAs(r,0,'guess',{step:0,word:r.black}));
+  assert.deepEqual(view(r,1).turn.guesses,[{word:w,seat:0,side:0,hit:true}]);
+  actAs(r,size===2?0:2,'guess',{word:neutral(r)});
+  for(let i=0;i<size;i++){
+    const v=view(r,i);hidden(v);assert.equal(v.turn.team,1);
+    assert.equal(v.history[0].clue,first.turn.clue);assert.equal(v.history[0].reason,'miss');
+    assert.equal(v.history[0].guesses.length,2);assert.deepEqual(v.revealed,view(r).revealed);
+    assert.deepEqual(v.score,[1,0]);
+  }
+  assert.throws(()=>actAs(r,1,'guess',{word:w}));
+  assert.throws(()=>actAs(r,1,'guess',{word:neutral(r)}));
+  const count=r.turn.count;
+  for(const word of words(r.whiteGroups).slice(0,count))actAs(r,1,'guess',{word});
+  assert.equal(r.turn.team,1);
+  actAs(r,size===4?3:1,'guess',{word:words(r.whiteGroups)[count]});
+  assert.equal(r.history.at(-1).reason,'bonus');assert.equal(r.turn.team,0);
+  assert.equal(r.found[1].length,count+1);
+});
+test('Opposing picks end a turn, award the owner and can immediately win the game',()=>{
+  const r=teams();
+  for(const [n,word] of words(r.whiteGroups).entries()){
+    actAs(r,0,'guess',{word});
+    assert.equal(r.found[1].length,n+1);
+    assert.equal(r.history.at(-1).guesses[0].hit,false);
+    if(n<7){
+      assert.equal(r.history.at(-1).reason,'opponent');
+      assert.equal(r.turn.team,1);
+      actAs(r,1,'pass');
+    }
+  }
+  assert.equal(r.phase,'end');assert.equal(view(r).winner,1);assert.deepEqual(view(r).score,[0,8]);
+  tosses=[1];actAs(r,0,'restart');assert.deepEqual(view(r).goals,[8,9]);assert.equal(r.turn.team,1);
+  assert.equal(r.winner,undefined);assert.deepEqual(view(r).revealed,[]);
+  hidden(view(r));
+});
+for(const team of [0,1])test('Black card immediately beats team '+team+' on a bonus and blocks all further actions',()=>{
+  const r=teams(4);
+  if(team)actAs(r,0,'pass');
+  const t=r.turn;
+  for(const word of words(team?r.whiteGroups:r.groups).slice(0,t.count))actAs(r,team,'guess',{word});
+  assert.equal(t.guesses.length,t.count);assert.equal(r.phase,'round');
+  actAs(r,team,'guess',{word:r.black});
+  assert.equal(r.phase,'end');
+  for(let i=0;i<4;i++){
+    const v=view(r,i);assert.equal(v.winner,1-team);assert.equal(v.black,r.black);
+    assert.equal(v.history.at(-1).reason,'black');assert.equal(v.revealed.at(-1).side,'black');
+    assert.throws(()=>actAs(r,i,'pass'));assert.throws(()=>actAs(r,i,'guess',{word:neutral(r)}));
+  }
+});
+test('Human captains · private keys, public clues and picks, case-insensitive room-wide uniqueness, 9/8 limits, reset on rematch',async()=>{
+  const {code}=await call(0,'create',{mode:'duo'});
+  await call(0,'start',{code},400);
+  for(let i=1;i<=3;i++)await call(i,'join',{code});
+  for(let i=0;i<4;i++)await call(i,'team',{code,team:Math.floor(i/2)});
+  await call(0,'leader',{code,seat:3,name:'Player3'});
+  const red=await call(0,'start',{code}),white=await call(3,'sync',{code});
+  const id=red.turn.id;
+  assert.equal(red.targets.length,9);assert.equal(white.targets.length,8);
+  assert.equal(red.black,white.black);assert(red.black&&red.board.includes(red.black));
+  assert.deepEqual(red.opposing,white.targets);assert.deepEqual(white.opposing,red.targets);
+  hidden(await call(2,'sync',{code}));
+  for(const count of [0,-1,10,1.1,null,'3'])await call(0,'clue',{code,id,count,clue:'oasis'},400);
+  for(const clue of [red.board[0],hindiKeyword(red.targets[0]),'a b','12','हिंदी'])await call(0,'clue',{code,id,count:2,clue},400);
+  await call(0,'clue',{code,id,count:4,clue:'Oasis'});
+  for(const i of [0,1,2,3])assert.equal((await call(i,'sync',{code})).turn.clue,'oasis');
+  for(let step=0;step<5;step++)await call(1,'guess',{code,id,word:red.targets[step],step});
+  let v=await call(2,'sync',{code});
+  assert.equal(v.history[0].clue,'oasis');assert.equal(v.history[0].guesses.length,5);hidden(v);
+  const next=v.turn.id;
+  assert.match((await call(3,'clue',{code,id:next,clue:' OASIS ',count:2},400)).error,/already/);
+  await call(3,'clue',{code,id:next,clue:'siesta',count:9},400);
+  await call(3,'clue',{code,id:next,clue:'siesta',count:8});
+  await call(2,'pass',{code,id:next,step:0});
+  const last=(await call(0,'sync',{code})).turn.id;
+  await call(0,'clue',{code,id:last,clue:'oasis',count:2},400);
+  await call(0,'clue',{code,id:last,clue:'siesta',count:2},400);
+  await call(0,'clue',{code,id:last,clue:'aurora',count:5},400);
+  await call(0,'clue',{code,id:last,clue:'aurora',count:4});
+  for(let step=0;step<4;step++)v=await call(1,'guess',{code,id:last,word:red.targets[5+step],step});
+  assert.equal(v.phase,'end');assert.equal(v.winner,0);assert.deepEqual(v.score,[9,0]);
+  tosses=[1];v=await call(0,'restart',{code,id:last});
+  assert.equal(v.turn.team,1);assert.deepEqual(v.goals,[8,9]);assert.deepEqual(v.leads,[1,2]);
+  assert.equal(v.history.length,0);hidden(v);
+  await call(2,'clue',{code,id:v.turn.id,count:9,clue:'oasis'});
+});
+test('Roman spelling variants are also blocked when a team passes without a guess',()=>{
+  const r=teams(4,'duo');
+  const [a,b]=r.board.some(w=>conflicts(w,'baarish',true))?['diwali','deepavali']:['baarish','barish'];
+  actAs(r,0,'clue',{clue:a,count:3});actAs(r,1,'pass');
+  assert.throws(()=>actAs(r,2,'clue',{clue:b,count:1}),/already/);
+});
+test('AI clues stay unique when all themed clues have been used, across all levels and languages',()=>{
+  for(const level of ['easy','casual','sharp'])for(const language of ['mix','en']){
+    const r=createRoom({action:'create',name:'A',key:keys[0],mode:'captain',level,language},0);
+    actAs(r,1,'join',{name:'B'});actAs(r,0,'team',{team:0});actAs(r,1,'team',{team:1});actAs(r,0,'start');
+    const used=new Set();
+    for(let i=0;i<20;i++){
+      const {clue,count,team}=r.turn;
+      assert(clue&&count>=1&&!used.has(clue));used.add(clue);
+      assert(!r.board.some(w=>conflicts(w,clue,language==='mix')));
+      actAs(r,team,'pass');
+    }
+  }
+});
+test('Solo and the AI opponent use separate goals, open picks and clues, and stop on a fatal pick',()=>{
+  const r=solo('give'),v=view(r);assert.equal(v.targets.length,9);assert.equal(v.opposing.length,8);
+  actAs(r,0,'clue',v.turn.suggestion);
+  const t=r.turn;
+  t.plan=[v.targets[0],v.black,v.targets[1]];
+  actAs(r,0,'sync',{},949);assert.equal(t.guesses.length,0);
+  actAs(r,0,'sync',{},950);assert.equal(t.guesses.length,1);
+  actAs(r,0,'sync',{},1800);assert.equal(t.guesses.length,2);
+  assert.equal(r.phase,'end');assert.equal(view(r).winner,1);assert.equal(t.due,0);
+  actAs(r,0,'restart',{role:'guess'});hidden(view(r));
+  actAs(r,0,'pass');assert(view(r).turn.clue&&view(r).turn.computer);
+  r.turn.plan=[r.black];actAs(r,0,'skip');assert.equal(view(r).winner,0);
+});
+test('One-device 2 vs 2 hides the key and keeps clues public during handoffs',async()=>{
+  const {code}=await call(0,'create',{mode:'duo'});
+  let v=await call(0,'local',{code});
+  const move=(action,args={})=>call(0,action,{code,id:v.turn.id,step:v.turn.guesses.length,...args});
+  for(let team=0;team<2;team++){
+    assert(v.handoff&&v.local&&v.giver&&v.team===team);hidden(v);
+    v=await move('ready');const answers=v.targets;
+    assert(v.giver&&answers.length===9-team&&v.black);
+    const captainId=v.turn.id,clue=team?'aurora':'oasis';
+    v=await move('clue',{clue,count:2});
+    assert.notEqual(v.turn.id,captainId);
+    assert(v.handoff&&v.turn.clue===clue&&!v.giver);hidden(v);
+    await call(0,'ready',{code,id:captainId},400);
+    await call(0,'guess',{code,id:v.turn.id,step:0,word:answers[0]},400);
+    v=await move('ready');assert.equal(v.turn.clue,clue);
+    assert(!v.turn.computer);hidden(v);
+    for(let i=0;i<3;i++)v=await move('guess',{word:answers[i]});
+    assert.equal(v.lastTurn.reason,'bonus');assert.equal(v.lastTurn.points,3);
+  }
+  assert.deepEqual(v.score,[3,3]);
+  v=await move('lobby');assert(!v.local&&!v.handoff&&v.phase==='lobby');
+});
+test('One-device AI Captain returns to online play with the same room code',async()=>{
+  const {code}=await call(0,'create',{mode:'captain',level:'sharp'});
+  await call(0,'start',{code},400);
+  let v=await call(0,'local',{code});assert(v.local&&v.turn.clue&&!v.turn.computer);
+  const first=v.turn.clue;
+  await call(1,'join',{code},400);
+  v=await call(0,'pass',{code,id:v.turn.id,step:0});
+  assert(v.handoff&&v.turn.clue!==first&&v.history[0].clue===first);hidden(v);
+  v=await call(0,'ready',{code,id:v.turn.id});assert.equal(v.team,1);
+  await call(0,'lobby',{code});await call(1,'join',{code});await call(0,'team',{code,team:1});await call(1,'team',{code,team:0});
+  v=await call(0,'start',{code});assert.equal(v.owner,v.me);assert.equal(v.team,1);
+  assert(v.turn.clue&&!v.local&&!v.handoff);
+  const red=await call(1,'sync',{code});assert.equal(red.turn.clue,v.turn.clue);assert.deepEqual(red.board,v.board);
+});
+test('Random draws allow the same starter twice, persist on sync and set 9 for that side in every mode',()=>{
+  for(const mode of ['captain','duo']){
+    tosses=[1,1,0,0];
+    const r=teams(4,mode);
+    for(const [index,first] of [1,1,0,0].entries()){
+      if(index)actAs(r,0,'restart');
+      assert.equal(r.turn.team,first);
+      for(let i=0;i<4;i++){
+        actAs(r,i,'sync');
+        const v=view(r,i);
+        assert.equal(v.starter,first);
+        assert.equal(v.goals[first],9);assert.equal(v.goals[1-first],8);
+        assert.equal(v.turn.team,first);
+      }
+      if(mode==='duo')actAs(r,r.leads[first],'clue',{clue:'aurora',count:9});
+      const guesser=mode==='captain'?first:r.leads[first]^1;
+      actAs(r,guesser,'guess',{word:r.black});
+      assert.equal(r.winner,1-first);
+    }
+    assert.equal(tosses.length,0);
+  }
+});
+test('Blue starts locally and a solo bot can open with a public clue',()=>{
+  tosses=[1,1,1];
+  for(const mode of ['duo','captain']){
+    const r=createRoom({key:keys[0],name:'A',action:'create',mode},0);
+    actAs(r,0,'local');const v=view(r);
+    assert.equal(v.team,1);assert.deepEqual(v.goals,[8,9]);
+    if(mode==='duo'){assert(v.handoff);actAs(r,0,'ready');assert.equal(view(r).targets.length,9)}
+    else assert(v.turn.clue);
+  }
+  const v=view(solo('guess'));
+  assert(v.turn.computer&&v.turn.team===1&&v.turn.clue);assert.deepEqual(v.goals,[8,9]);hidden(v);
+});
+import {PACKS} from '../game/packs.ts';
+import {pictures} from '../game/pictures.ts';
+test('All seven pack combinations in text and pictures, including all-hyphen English Duet',()=>{
+  for(const level of ['easy','casual','sharp'])for(const format of ['text','pictures'])for(let mask=1;mask<8;mask++){
+    const packs=PACKS.filter((_,i)=>mask&(1<<i));
+    for(let i=0;i<30;i++){
+      const {board,groups,whiteGroups,black}=raceBoard(packs.includes('hi'),level,i%2,packs,format);
+      assert.equal(new Set(board).size,25);
+      const hyphenated=board.filter(w=>w.includes('-'));
+      assert(hyphenated.every(w=>/^[a-z]+(-[a-z]+)+$/.test(w)));
+      assert(Math.abs(hyphenated.length-(packs.includes('duet')?25/packs.length:0))<1);
+      const all=[...groups,...whiteGroups];
+      assert.equal(new Set([...words(all),black]).size,18);
+      assert(all.every(g=>!board.some(w=>conflicts(w,g.clue,packs.includes('hi')))));
+      if(format==='pictures'){
+        assert(board.every(w=>pictures[w]));assert.equal(new Set(board.map(w=>pictures[w])).size,25);
+      }
+    }
+  }
+});
+test('12 concurrent joins, capacity, no premature start, team changes, lock, and public picture board',async()=>{
+  const {code}=await call(0,'create',{capacity:12,mode:'captain',packs:['duet'],format:'pictures'});
+  await Promise.all(Array.from({length:11},(_,i)=>call(i+1,'join',{code})));
+  await call(12,'join',{code},400);
+  const v=await call(0,'sync',{code});
+  assert(v.players.every(p=>p.team===-1));assert.equal(v.capacity,12);
+  await call(0,'start',{code},400);
+  for(let i=0;i<5;i++)await call(i,'team',{code,team:0});
+  const race=await Promise.allSettled([5,6].map(i=>call(i,'team',{code,team:0})));
+  assert.equal(race.filter(a=>a.status==='fulfilled').length,1);
+  const free=race[0].status==='fulfilled'?6:5;
+  await call(free,'team',{code,team:1});
+  for(let i=7;i<12;i++)await call(i,'team',{code,team:1});
+  await call(0,'team',{code,team:1},400);
+  await call(0,'team',{code,team:-1});await call(free,'team',{code,team:0});await call(0,'team',{code,team:1});
+  const started=await call(0,'start',{code});
+  assert.equal(started.team,1);
+  assert.deepEqual(started.packs,['duet']);assert.equal(started.format,'pictures');
+  assert(started.board.every(w=>pictures[w]&&w.includes('-')));
+  for(let i=0;i<12;i++){
+    const p=await call(i,'sync',{code});assert.deepEqual(p.board,started.board);
+    assert.deepEqual(p.turn,started.turn);hidden(p);
+  }
+  await call(4,'team',{code,team:1},400);
+  await call(0,'settings',{code,capacity:10},400);
+});
+test('Validate player counts and deck selection, support resizing and preserve other teams when someone leaves',async()=>{
+  for(const capacity of [1,0,4.5,13,'4',null])await call(0,'create',{capacity},400);
+  for(const packs of [[],['en','en'],['unknown'],'hi'])await call(0,'create',{packs},400);
+  await call(0,'create',{mode:'duo',capacity:3},400);
+  const {code}=await call(0,'create',{mode:'captain',capacity:3});
+  await call(0,'settings',{code,mode:'duo'},400);await call(0,'settings',{code,format:'bad'},400);
+  await call(1,'join',{code});await call(2,'join',{code});
+  await call(2,'settings',{code,capacity:6},400);
+  await call(0,'settings',{code,capacity:2},400);
+  await call(0,'settings',{code,capacity:7,packs:['hi'],format:'text',mode:'duo'});
+  for(let i=3;i<7;i++)await call(i,'join',{code});
+  for(let i=0;i<7;i++)await call(i,'team',{code,team:i<3?0:1});
+  await call(0,'leader',{code,seat:6,name:'Player6'});await call(2,'leave',{code});
+  const six=await call(0,'sync',{code});
+  assert.equal(six.leads[1],5);assert.equal(six.players[5].name,'Player6');
+  await call(0,'start',{code},400);await call(3,'team',{team:0,code});
+  const playing=await call(0,'start',{code});assert.equal(playing.language,'hi');
+  assert.deepEqual(playing.players.map(p=>p.team),[0,0,0,1,1,1]);
+});
+test('All legal group sizes support self-selection and rematches rotate through every human captain',()=>{
+  for(const mode of ['captain','duo'])for(let count=mode==='duo'?4:2;count<=12;count++){
+    const r=teams(count,mode);
+    const seen=new Set();
+    for(let n=0;n<Math.ceil(count/2);n++){
+      if(n)actAs(r,0,'restart');
+      const team=r.turn.team,members=r.players.map((p,i)=>p.side===team?i:-1).filter(i=>i>=0);
+      if(mode==='duo'){
+        r.leads.forEach(i=>seen.add(i));
+        assert(r.leads.every((seat,side)=>r.players[seat].side===side));
+        actAs(r,r.leads[team],'clue',{clue:'aurora',count:3});
+      }
+      actAs(r,members.find(i=>i!==r.leads[team]),'guess',{word:r.black});
+      assert.equal(r.phase,'end');assert.equal(r.winner,1-team);
+    }
+    if(mode==='duo')assert.equal(seen.size,count);
+  }
+});
+
+import {sceneAlt,sceneTags,depicts,pictureThemes} from '../game/pictures.ts';
+import {pictureHint} from '../game/bot.ts';
+test('All 144 distinct paintings have descriptions, visual hooks and equivalent pack captions',()=>{
+  const files=new Set(Object.values(pictures));
+  assert.equal(files.size,144);
+  const binary=new Set();
+  for(const path of files){
+    const buf=readFileSync(new URL('../../../public'+path,import.meta.url));
+    assert.equal(buf.subarray(8,12).toString(),'WEBP');
+    assert(buf.length>2500);
+    binary.add(buf.toString('base64'));
+  }
+  assert.equal(binary.size,144);
+  for(const w of Object.keys(pictures)){
+    assert(sceneAlt(w).length>15);
+    assert(sceneTags(w).length>=3);
+  }
+  for(const theme of pictureThemes)for(const [i,en] of theme.en.entries()){
+    assert.equal(pictures[en],pictures[theme.hi[i]]);
+    assert.equal(pictures[en],pictures[theme.duet[i]]);
+  }
+});
+test('Picture clues connect secondary details. Mixed boards never deal a matching black card for a planned clue',()=>{
+  assert(depicts('wave','ocean')&&depicts('lehar','music')&&depicts('high-voltage','sangeet'));
+  assert(depicts('rocket','reading')&&depicts('rocket','space'));
+  const rank=rankCards('music',['pig','wave','lightning','carrot'],'sharp',()=>.5,true);
+  assert.deepEqual(rank.slice(0,2).sort(),['lightning','wave']);
+  const hint=pictureHint(['wave','lightning'],['scarf','train'],'train',word=>word==='music',false);
+  assert.deepEqual(hint,{clue:'music',count:2});
+  assert.equal(pictureHint(['wave','lightning'],['guitar'],'guitar',word=>word==='music',false),undefined);
+  for(let i=0;i<500;i++){
+    const {board,black,groups,whiteGroups}=raceBoard(true,i%2?'sharp':'casual',i%2,['en','hi','duet'],'pictures');
+    for(const g of [...groups,...whiteGroups]){
+      assert(!depicts(black,g.clue));
+      assert.deepEqual(board.filter(w=>depicts(w,g.clue)).sort(),[...g.words].sort());
+    }
+  }
+});
+test('Human picture clues can describe an object even when it is the internal caption. Repeats still fail.',()=>{
+  const r=createRoom({key:keys[0],name:'Host',action:'create',mode:'duo',format:'pictures',packs:['en']},0);
+  actAs(r,0,'local');actAs(r,0,'ready');
+  const clue=r.board[0];
+  actAs(r,0,'clue',{clue,count:2});actAs(r,0,'ready');
+  hidden(view(r));
+  actAs(r,0,'pass');actAs(r,0,'ready');
+  assert.throws(()=>actAs(r,0,'clue',{clue,count:3}),/already been used/);
+});
+
+import {connected,textHint} from '../game/associations.ts';
+import {levels} from '../game/difficulty.ts';
+test('Easy saves, syncs, and survives rematches. Hard still allows a nine-card human clue.',async()=>{
+  const {code}=await call(0,'create',{mode:'captain',level:'easy'});
+  const guest=await call(1,'join',{code});
+  assert.equal(guest.level,'easy');
+  await call(1,'settings',{code,level:'sharp'},400);
+  await call(0,'settings',{code,level:'mediumish'},400);
+  assert.equal((await call(0,'settings',{code,level:'sharp'})).level,'sharp');
+  assert.equal((await call(1,'sync',{code})).level,'sharp');
+  for(const level of levels){
+    const r=teams(4,'duo',level);
+    actAs(r,0,'clue',{clue:'apricot',count:9});
+    assert.equal(r.turn.count,9);
+    actAs(r,1,'guess',{word:r.black});
+    actAs(r,0,'restart');
+    assert.equal(view(r).level,level);
+    assert.equal(view(r).phase,'round');
+  }
+  for(const role of ['give','guess']){
+    const r=createRoom({action:'solo',name:'Solo',role,level:'easy',key:keys[0]},0);
+    assert.equal(view(r).level,'easy');
+    assert((role==='give'?view(r).turn.suggestion:view(r).turn).count>=3);
+  }
+});
+test('Difficulty changes deals in both formats and the AI takes the widest safe connection on each side',t=>{
+  let seed=301;
+  const random=Math.random;
+  t.after(()=>{Math.random=random});
+  Math.random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  for(const format of ['text','pictures']){
+    const matches=format==='text'?connected:depicts;
+    const first=[];
+    for(const level of levels){
+      let coverage=0;
+      for(let i=0;i<140;i++){
+        const packs=PACKS.filter((_,j)=>((i%7)+1)&(1<<j));
+        const r=createRoom({action:'create',name:'Captain',mode:'captain',level,format,packs,key:keys[0]},0);
+        actAs(r,0,'local');
+        for(let turn=0;turn<2;turn++){
+          const {clue,count,team}=r.turn;
+          const own=team?r.whiteGroups:r.groups;
+          const hits=r.board.filter(w=>matches(w,clue));
+          assert.equal(hits.length,count);assert(hits.every(w=>words(own).includes(w)));
+          assert(!hits.includes(r.black));
+          assert(count>=Math.max(...own.map(g=>g.words.length)));
+          coverage+=count;
+          if(turn===0)actAs(r,0,'pass');
+        }
+      }
+      first.push(coverage/280);
+    }
+    assert(first[0]>first[1]+.4&&first[1]>first[2]+.4,first.join(','));
+  }
+});
+test('Connections can cross the original groups without a difficulty cap and avoid other cards',()=>{
+  const targets=['moon','planet','star','rocket','earth','comet'];
+  const result=textHint(targets,['desk'],'en',()=>true,3);
+  assert.equal(result.count,6);
+  assert.equal(textHint(targets,['satellite'],'en',()=>true,5),undefined);
+  const r=teams();
+  r.groups=[{clue:'time',words:['clock','watch']},{clue:'fruit',words:['grape','mango','banana','apple']},{clue:'travel',words:['train','passport','suitcase']}];
+  r.whiteGroups=[{clue:'fire',words:['flame','smoke','match','candle']},{clue:'reading',words:['shelf','page','book','novel']}];
+  r.black='tunnel';
+  r.board=[...words(r.groups),...words(r.whiteGroups),'tunnel','island','ballet','wing','summer','cube','net','road'];
+  r.history=[];r.turn.clue='orchestra';r.turn.count=2;
+  for(const word of ['grape','apple','banana'])actAs(r,0,'guess',{word});
+  actAs(r,1,'pass');
+  assert.equal(r.turn.team,0);
+  assert(r.turn.count>=2);
+  assert.notEqual(r.turn.clue,'fruit');
+});
+
+import {chatLimit,chatLength} from '../game/social.ts';
+test('General reaches everyone. Red, Blue and the two human captains have disjoint private channels.',async()=>{
+  const {code}=await call(0,'create',{mode:'duo',capacity:6,timer:120});
+  for(let i=1;i<6;i++)await call(i,'join',{code});
+  const sync=i=>call(i,'sync',{code});
+  const say=async(i,channel,message,status=200,extra={})=>{
+    const v=await sync(i);
+    return call(i,'chat',{code,channel,message,team:v.team,chatEpoch:v.chat.epoch,...extra},status);
+  };
+  assert.equal((await call(0,'team',{code,team:0})).chat.access,null);
+  await say(0,'captains','no counterpart',403);
+  for(let i=1;i<4;i++)await call(i,'team',{code,team:i%2});
+  assert.equal((await sync(0)).chat.access,'captains');
+  assert.equal((await sync(1)).chat.access,'captains');
+  assert.equal((await sync(2)).chat.access,null);
+  await say(4,'team','No seat yet',403);
+  await say(2,'team','Only two',403);
+  await say(1,'team','captain cannot join',403);
+  await say(2,'captains','forged captain',403,{seat:0,captain:true});
+  await say(0,'unlisted','invalid',400);
+  await say(1,'room','   ',400);
+  await say(0,'room','A'.repeat(chatLength+1),400);
+  await say(4,'room','Hello, everyone!');
+  assert.equal((await call(4,'team',{code,team:0})).chat.access,'team');
+  assert.equal((await sync(3)).chat.access,null);
+  assert.equal((await call(5,'team',{code,team:1})).chat.access,'team');
+  await say(2,'team','forged side',409,{team:1});
+  await say(3,'team','old client',409,{chatEpoch:undefined});
+  const messages=['captain-red','captain-blue','red-message','blue-message','red-reply','blue-reply'];
+  await Promise.all(messages.map((msg,i)=>say(i,i<2?'captains':'team',msg)));
+  for(let i=0;i<6;i++){
+    const v=await sync(i),captain=i<2,channel=captain?'captains':'team';
+    assert.equal(v.chat.room[0].text,'Hello, everyone!');
+    assert.equal(v.chat.access,channel);
+    assert.deepEqual(v.chat[captain?'team':'captains'],[]);
+    assert.equal(v.chat[channel].length,2);
+    assert.equal(v.chat[channel].filter(m=>m.mine).length,1);
+    assert(v.chat[channel].every(m=>m.captain===captain));
+    for(let j=0;j<6;j++)assert.equal(JSON.stringify(v).includes(messages[j]),captain?j<2:j>=2&&i%2===j%2);
+    assert(keys.every(k=>!JSON.stringify(v).includes(k)));
+    assert(!JSON.stringify(v).includes('"author":'));
+  }
+  const s=await call(0,'start',{code});
+  await Promise.all([say(0,'room','all'),say(2,'team','red in play'),say(3,'team','blue in play'),say(1,'captains','captains in play')]);
+  const after=await sync(4);
+  hidden(after);
+  assert.equal(after.turn.deadline,s.turn.deadline);
+  assert.equal(after.turn.id,s.turn.id);
+  assert.equal(after.chat.room.at(-1).text,'all');
+  assert.equal(after.chat.team.at(-1).text,'red in play');
+  assert(!JSON.stringify(after).includes('blue in play'));
+  assert(!JSON.stringify(after).includes('captains in play'));
+  assert.equal((await sync(0)).chat.captains.at(-1).text,'captains in play');
+  await say(0,'team','no peeking',403);
+  await say(4,'captains','no peeking',403);
+});
+
+const chatAs=(r,i,channel,message,overrides={})=>{
+  const v=view(r,i);
+  return actAs(r,i,'chat',{channel,message,team:v.team,chatEpoch:v.chat.epoch,...overrides});
+};
+test('Seat reuse and a shuffled captain pair cannot inherit private messages or private drafts',()=>{
+  const r=teams(8,'duo');
+  for(let i=0;i<chatLimit+3;i++)chatAs(r,1,'team','line '+i);
+  assert.equal(view(r,2).chat.team.length,chatLimit);
+  assert.equal(view(r,2).chat.team[0].text,'line 3');
+  chatAs(r,1,'room','former member');
+  chatAs(r,0,'captains','old pair');
+  actAs(r,0,'lobby');
+  const oldPair=view(r,4).chat.epoch,oldTeam=view(r,2).chat.epoch;
+  actAs(r,0,'leader',{seat:1});
+  assert.deepEqual(view(r,0).chat.team,[]);
+  assert.deepEqual(view(r,1).chat.team,[]);
+  assert.deepEqual(view(r,1).chat.captains,[]);
+  assert.deepEqual(view(r,4).chat.captains,[]);
+  assert.equal(view(r,2).chat.team.length,chatLimit);
+  assert.throws(()=>chatAs(r,4,'captains','stale captain send',{chatEpoch:oldPair}),/members changed/);
+  assert.throws(()=>chatAs(r,2,'team','stale team send',{chatEpoch:oldTeam}),/members changed/);
+  chatAs(r,1,'captains','new pair');
+  assert.equal(view(r,4).chat.captains.at(-1).text,'new pair');
+  chatAs(r,2,'team','new team');
+  assert.deepEqual(view(r,0).chat.team.map(m=>m.text),['new team']);
+  assert(!JSON.stringify(view(r,1)).includes('new team'));
+  actAs(r,1,'leave');
+  actAs(r,8,'join',{name:'Player1'});
+  actAs(r,8,'team',{team:0});
+  assert.deepEqual(view(r,8).chat.team,[]);
+  assert(!view(r,8).chat.room.at(-1).mine);
+  assert.deepEqual(view(r,4).chat.team,[]);
+  assert.deepEqual(view(r,4).chat.captains,[]);
+});
+test('AI Captain 2 vs 2 provides a private chat to both pairs, in the lobby and in play',async()=>{
+  const {code}=await call(0,'create',{mode:'captain',capacity:4});
+  for(let i=1;i<4;i++)await call(i,'join',{code});
+  const sync=i=>call(i,'sync',{code});
+  const say=async(i,message,status=200,extra={})=>{
+    const v=await sync(i);
+    return call(i,'chat',{code,channel:'team',message,team:v.team,chatEpoch:v.chat.epoch,...extra},status);
+  };
+  for(let i=0;i<2;i++)assert.equal((await call(i,'team',{code,team:i})).chat.access,null);
+  await say(0,'alone',403);
+  assert.equal((await call(2,'team',{code,team:0})).chat.access,'team');
+  assert.equal((await sync(1)).chat.access,null);
+  await say(2,'red lobby');
+  assert.equal((await call(3,'team',{code,team:1})).chat.access,'team');
+  await say(1,'blue lobby');
+  await call(0,'start',{code});
+  await Promise.all([say(0,'red game'),say(3,'blue game')]);
+  await say(0,'pretend blue',409,{team:1});
+  await say(1,'captain spoof',403,{channel:'captains'});
+  for(let i=0;i<4;i++){
+    const v=await sync(i);
+    assert.equal(v.chat.access,'team');
+    assert.deepEqual(v.chat.team.map(m=>m.text),i%2?['blue lobby','blue game']:['red lobby','red game']);
+    assert.equal(v.chat.team.filter(m=>m.mine).length,1);
+    assert(!JSON.stringify(v).includes(i%2?'red game':'blue game'));
+    assert.deepEqual(v.chat.room,[]);assert.deepEqual(v.chat.captains,[]);
+  }
+  await call(0,'lobby',{code});
+  await call(0,'settings',{code,mode:'duo'});
+  for(let i=0;i<4;i++){
+    const v=await sync(i);
+    assert.equal(v.chat.access,i<2?'captains':null);
+    assert.deepEqual(v.chat.team,[]);
+    await say(i,'no private team',403);
+  }
+});
+test('An already-open AI pair gains access on sync without inheriting a former lineup’s chat',()=>{
+  const r=teams(6,'captain');
+  chatAs(r,4,'team','former lineup');
+  chatAs(r,3,'team','continuing trio');
+  chatAs(r,1,'room','hello');
+  actAs(r,0,'lobby');
+  actAs(r,4,'team',{team:-1});
+  // Simulate a saved room using the old three-person threshold.
+  delete r.chat.pairs;
+  const epoch=r.chat.private.red.epoch;
+  assert(actAs(r,0,'sync'));
+  assert.equal(view(r,2).chat.epoch,epoch+1);
+  assert.equal(view(r,0).chat.access,'team');
+  assert.deepEqual(view(r,2).chat.team,[]);
+  assert.equal(view(r,3).chat.team[0].text,'continuing trio');
+  assert.equal(view(r,4).chat.room[0].text,'hello');
+  chatAs(r,0,'team','new pair');
+  actAs(r,2,'sync');
+  assert.deepEqual(view(r,2).chat.team.map(m=>m.text),['new pair']);
+  assert.throws(()=>chatAs(r,0,'team','stale',{chatEpoch:epoch}),/members changed/);
+});
+test('Team chat needs two guessers per side. Changing sides or modes protects prior messages.',()=>{
+  const r=teams(6,'captain');
+  assert.equal(view(r,0).chat.access,'team');
+  chatAs(r,0,'team','red private');
+  chatAs(r,1,'team','blue private');
+  assert.equal(view(r,2).chat.team[0].text,'red private');
+  assert.equal(view(r,3).chat.team[0].text,'blue private');
+  assert.throws(()=>chatAs(r,0,'captains','no AI here'),/human captains/);
+  actAs(r,0,'lobby');
+  actAs(r,4,'team',{team:-1});
+  assert.equal(view(r,0).chat.access,'team');
+  assert.equal(view(r,0).chat.team[0].text,'red private');
+  actAs(r,2,'team',{team:-1});
+  assert.equal(view(r,0).chat.access,null);
+  assert.deepEqual(view(r,0).chat.team,[]);
+  assert.throws(()=>chatAs(r,0,'team','one player'),/two guessers/);
+  actAs(r,2,'team',{team:0});
+  assert.equal(view(r,1).chat.team.length,1);
+  actAs(r,5,'team',{team:0});
+  actAs(r,4,'team',{team:1});
+  assert.deepEqual(view(r,5).chat.team,[]);
+  assert.deepEqual(view(r,4).chat.team,[]);
+  chatAs(r,5,'team','after swap');
+  assert.equal(view(r,0).chat.team.at(-1).text,'after swap');
+  actAs(r,0,'settings',{mode:'duo'});
+  assert.equal(view(r,0).chat.access,'captains');
+  assert.deepEqual(view(r,0).chat.team,[]);
+  chatAs(r,1,'captains','human pair');
+  actAs(r,0,'settings',{mode:'captain'});
+  assert.equal(view(r,0).chat.access,'team');
+  assert.deepEqual(view(r,0).chat.team,[]);
+  assert.deepEqual(view(r,0).chat.captains,[]);
+  assert.equal(view(r,2).chat.team.at(-1).text,'after swap');
+});
+test('Live rooms upgraded from shared captain/team chat keep General without recycling old private messages',()=>{
+  const r=teams(6,'duo');
+  const legacy={text:'prior message',side:0,sentAt:0,author:'old-id',seq:1,name:'Old member',captain:true};
+  r.chat={room:[{...legacy,text:'general'}],red:[legacy],blue:[legacy]};
+  for(let i=0;i<6;i++){
+    assert.equal(view(r,i).chat.room[0].text,'general');
+    assert(!JSON.stringify(view(r,i)).includes('prior message'));
+  }
+  chatAs(r,0,'captains','new private');
+  chatAs(r,1,'team','new guessers');
+  assert.equal(view(r,3).chat.captains[0].text,'new private');
+  assert.equal(view(r,2).chat.team[0].text,'new guessers');
+});
+test('Submitting a clue resets the deadline once. Picks, chat and reconnection never extend guessing.',()=>{
+  const r=teams(4,'duo');
+  assert.equal(r.timer,90);assert.equal(view(r,0).turn.deadline,90000);
+  assert.throws(()=>actAs(r,0,'clue',{clue:'invalid clue',count:5},30000),/one word/);
+  assert.equal(r.turn.deadline,90000);
+  actAs(r,0,'clue',{clue:'galactic',count:5},31000);
+  for(let i=0;i<4;i++)assert.equal(view(r,i).turn.deadline,121000);
+  assert.throws(()=>actAs(r,0,'clue',{clue:'repeat',count:5},32000),/clue-giver/);
+  const [one,two]=words(r.groups);
+  actAs(r,1,'guess',{word:one},65000);actAs(r,2,'chat',{channel:'room',message:'Hello'},79000);
+  actAs(r,3,'sync',{},90001);
+  assert.equal(view(r,3).turn.deadline,121000);
+  const id=r.turn.id;
+  actAs(r,1,'guess',{word:two},120999);
+  assert.equal(r.turn.deadline,121000);
+  actAs(r,1,'guess',{word:r.black},121000);
+  assert.equal(r.history.at(-1).reason,'timeout');assert.equal(r.history.at(-1).guesses.length,2);
+  assert.deepEqual(view(r,2).score,[2,0]);assert.equal(r.turn.team,1);assert.equal(r.turn.deadline,211000);
+  actAs(r,0,'sync',{},121000);assert.equal(r.history.length,1);
+  assert.throws(()=>actAs(r,1,'guess',{word:two,id},121001),/turn has changed/);
+  actAs(r,2,'clue',{clue:'galacticb',count:1},211000);
+  assert.equal(r.history.at(-1).clue,'');assert.equal(r.history.at(-1).reason,'timeout');assert.equal(r.turn.team,0);
+  assert.equal(r.history.length,2);
+});
+test('Timer validation, untimed rooms, solo timing, and pausing while a device changes hands',()=>{
+  for(const timer of [-1,1,15,420,null,'60'])assert.throws(()=>createRoom({action:'create',key:keys[0],name:'A',timer},0),/turn timer/);
+  const r=createRoom({action:'create',mode:'duo',key:keys[0],name:'A',timer:30},0);
+  actAs(r,0,'local');assert.equal(view(r).turn.pausedMs,30000);assert.equal(view(r).turn.deadline,0);
+  actAs(r,0,'ready',{},60000);actAs(r,0,'clue',{count:3,clue:'hologram'},67000);
+  assert.equal(r.turn.pausedMs,30000);
+  actAs(r,0,'sync',{},130000);assert.equal(r.history.length,0);
+  actAs(r,0,'ready',{},150000);assert.equal(r.turn.deadline,180000);
+  assert.throws(()=>actAs(r,0,'chat',{channel:'room',message:'anyone?'},170000),/online/);
+  actAs(r,0,'sync',{},179999);assert.equal(r.history.length,0);
+  actAs(r,0,'sync',{},180000);assert.equal(r.history.at(-1).reason,'timeout');assert(r.handoff);
+  actAs(r,0,'lobby');actAs(r,0,'settings',{timer:0,mode:'captain'});actAs(r,0,'local');
+  actAs(r,0,'sync',{},999999);assert.equal(r.history.length,0);assert.equal(view(r).turn.deadline,0);
+  const s=createRoom({action:'solo',role:'guess',key:keys[0],name:'A',timer:60},0);
+  actAs(s,0,'sync',{},60000);
+  assert.equal(s.history.at(-1).reason,'timeout');assert(view(s).turn.computer);
+  assert.equal(view(s).turn.deadline,0);assert.equal(solo('guess').timer,0);
+});
+test('Next game keeps settings, teams and General, rotates captains and clears ready checks, picks and clues',async()=>{
+  const {code}=await call(0,'create',{mode:'duo',capacity:4,timer:30,level:'easy'});
+  for(let i=1;i<4;i++)await call(i,'join',{code});
+  for(let i=0;i<4;i++)await call(i,'team',{code,team:i%2});
+  await call(2,'settings',{code,timer:60},400);
+  const captains=await call(0,'sync',{code});
+  await call(0,'chat',{code,channel:'captains',team:0,chatEpoch:captains.chat.epoch,message:'only this pair'});
+  await call(2,'chat',{code,channel:'room',message:'hello'});
+  const s=await call(0,'start',{code}),id=s.turn.id;
+  await call(1,'nextReady',{code,id,readyNext:true},400);
+  await call(0,'clue',{code,id,clue:'cosmic',count:2});
+  const v=await call(2,'guess',{code,id,step:0,word:s.black});
+  assert.equal(v.phase,'end');assert.equal(v.turn.deadline,0);
+  assert.equal(v.revealed[0].seat,2);assert.equal(v.revealed[0].byTeam,0);
+  for(let i=0;i<4;i++){
+    const p=await call(i,'sync',{code});
+    assert.equal(p.players[p.revealed[0].seat].name,'Player2');
+    assert.equal(p.history[0].guesses[0].seat,2);
+    assert.equal(JSON.stringify(p).includes('only this pair'),i<2);
+  }
+  await call(1,'nextReady',{code,id,readyNext:true});
+  assert((await call(0,'sync',{code})).players[1].readyNext);
+  await call(1,'restart',{code,id},400);
+  tosses=[1];
+  const next=await call(0,'restart',{code,id});
+  assert.equal(next.gameNumber,2);assert.equal(next.level,'easy');assert.equal(next.timer,30);
+  assert.equal(next.turn.deadline-next.serverNow,30000);
+  assert.equal(next.turn.team,1);assert.deepEqual(next.leads,[2,3]);
+  assert.deepEqual(next.score,[0,0]);assert.deepEqual(next.revealed,[]);assert.deepEqual(next.history,[]);
+  assert(next.players.every((p,i)=>!p.readyNext&&p.team===i%2));assert.notEqual(next.turn.id,id);
+  assert.deepEqual(next.chat.team,[]);assert.equal(next.chat.room[0].text,'hello');
+  for(let i=0;i<4;i++){
+    const p=await call(i,'sync',{code});
+    assert.equal(p.chat.access,i>=2?'captains':null);
+    assert(!JSON.stringify(p).includes('only this pair'));
+  }
+  assert.deepEqual((await call(3,'sync',{code})).chat.team,[]);
+  await call(0,'restart',{code,id},400);
+});
+
+import {clueLog} from '../game/clue-log.ts';
+
+test('Clues shows the current and past captains and counts on both devices, skips empty turns and resets for rematches',()=>{
+  const r=teams(4,'duo');
+  assert.deepEqual(clueLog(view(r)),[]);
+  actAs(r,0,'clue',{clue:'stargazers',count:4});
+  const red={clue:'stargazers',count:4,giver:'Player0',team:0,number:1,live:true};
+  for(let i=0;i<4;i++)assert.deepEqual(clueLog(view(r,i)),[red]);
+  actAs(r,1,'pass');red.live=false;
+  actAs(r,2,'clue',{clue:'hinterlands',count:3});
+  const blue={clue:'hinterlands',count:3,giver:'Player2',team:1,number:2,live:true};
+  assert.deepEqual(clueLog(view(r,1)),[blue,red]);
+  actAs(r,3,'pass');blue.live=false;
+  const at=r.turn.deadline;
+  actAs(r,0,'sync',{},at);
+  assert.deepEqual(clueLog(view(r,2)),[blue,red]);
+  actAs(r,2,'clue',{clue:'enchanted',count:2},at+1);
+  actAs(r,3,'guess',{word:r.black},at+2);
+  const latest={clue:'enchanted',count:2,giver:'Player2',team:1,number:4,live:false};
+  for(let i=0;i<4;i++)assert.deepEqual(clueLog(view(r,i)),[latest,blue,red]);
+  actAs(r,0,'restart',{},at+3);
+  assert.deepEqual(clueLog(view(r,3)),[]);
+  actAs(r,1,'clue',{clue:'stargazers',count:1},at+4);
+  assert.equal(clueLog(view(r,3))[0].giver,'Player1');
+});
+
+test('AI clue list follows the starting side and never includes a draft or a duplicate final clue',()=>{
+  tosses=[1];
+  const r=teams(2);
+  const first=clueLog(view(r,1))[0];
+  assert.equal(first.team,1);assert.equal(first.giver,'AI Captain');
+  assert.equal(first.clue,r.turn.clue);assert.equal(first.count,r.turn.count);
+  actAs(r,1,'pass');
+  const rows=clueLog(view(r,0));
+  assert.equal(rows.length,2);assert.equal(rows[0].team,0);assert.equal(rows[0].live,true);
+  assert.deepEqual(rows[1],{...first,live:false});
+  actAs(r,0,'guess',{word:r.black});
+  assert.deepEqual(clueLog(view(r,1)),rows.map(row=>({...row,live:false})));
+});
+
+test('Every human turn gets two full timed phases. An untimed game stays untimed.',()=>{
+  for(const seconds of [0,30,60,90,120,180]){
+    const r=teams(4,'duo');
+    actAs(r,0,'lobby');
+    actAs(r,0,'settings',{timer:seconds});
+    actAs(r,0,'start',{},1000);
+    const ms=seconds*1000;
+    let now=1000;
+    for(let i=0;i<3;i++){
+      const seat=i%2?2:0;
+      assert.equal(view(r,seat).turn.deadline,ms?now+ms:0);
+      now+=ms?ms-1:400000;
+      actAs(r,seat,'clue',{clue:['astronomical','holography','saturnine'][i],count:1},now);
+      assert.equal(view(r,seat+1).turn.deadline,ms?now+ms:0);
+      const choice=words(seat?r.whiteGroups:r.groups).find(w=>!r.found[i%2].includes(w));
+      actAs(r,seat+1,'guess',{word:choice},now+500);
+      assert.equal(view(r,seat).turn.deadline,ms?now+ms:0);
+      now+=1000;
+      actAs(r,seat+1,'pass',{},now);
+    }
+  }
+});
+test('AI starts the guessing clock immediately on each side',()=>{
+  const r=teams(4);
+  const start=r.turn.deadline;
+  assert.equal(start,90000);assert(r.turn.clue);
+  actAs(r,2,'pass',{},start-1);
+  assert.equal(r.turn.deadline,179999);assert(r.turn.clue);
+  actAs(r,1,'sync',{},179999);
+  assert.equal(r.turn.team,0);assert.equal(r.turn.deadline,269999);
+});
+
+// Hold the final board constant and pass control to the AI captain.
+function lateGame(red,blue=['river'],black='tent',neutrals=['shoe','rug','violin','robot','leaf','tea','fee']){
+  const r=teams();
+  r.language='en';
+  const group=list=>list.map((word,i)=>({clue:['signal','warning','horizon','honey'][i]??'gift',words:[word]}));
+  r.groups=group(red);r.whiteGroups=group(blue);
+  r.black=black;r.board=[...red,...blue,black,...neutrals];r.history=[];
+  r.turn.team=1;r.turn.count=1;r.turn.clue='story';
+  return r;
+}
+test('Look for a real connection first, across groups. Reject a link to the black card, last rival or previous clue.',()=>{
+  const r=lateGame(['mirror','camera']);
+  actAs(r,1,'pass');
+  assert.equal(r.turn.count,2);assert.equal(r.turn.linked,undefined);
+  assert.equal(r.turn.clue,'selfie');
+  for(const danger of ['black','opponent','repeat']){
+    const x=lateGame(['mirror','camera'],[danger==='opponent'?'phone':'river'],danger==='black'?'phone':'tent');
+    if(danger==='repeat')x.turn.clue='selfie';
+    actAs(x,1,'pass');
+    assert.notEqual(x.turn.clue,'selfie');
+    assert.equal(x.turn.count,2);
+  }
+});
+test('A win attempt labels its actual links, grants a legal finish, and never exposes answers',()=>{
+  const r=lateGame(['guitar','sword','onion','scarf']);
+  actAs(r,1,'pass');
+  const v=view(r,0);
+  assert.equal(v.turn.count,4);assert(v.turn.linked>0&&v.turn.linked<4);
+  assert.equal(clueLog(v)[0].linked,v.turn.linked);hidden(v);
+  for(const word of words(r.groups))actAs(r,0,'guess',{word});
+  assert.equal(r.phase,'end');assert.equal(r.winner,0);
+  assert.equal(view(r).history.at(-1).linked,v.turn.linked);
+  assert.equal(clueLog(view(r))[0].linked,v.turn.linked);
+  for(const word of ['tent','shoe','river']){
+    const x=lateGame(['guitar','sword','onion','scarf']);
+    actAs(x,1,'pass');actAs(x,0,'guess',{word});
+    if(word==='shoe'){assert.equal(x.turn.team,1);assert.equal(x.turn.count,1)}
+    else assert.equal(x.winner,1);
+  }
+});
+test('With one rival card left either AI captain can finish in a single turn across all levels, formats and packs',()=>{
+  for(const team of [0,1])for(const format of ['text','pictures'])for(const level of levels)for(let bits=1;bits<8;bits++){
+    const packs=PACKS.filter((_,i)=>bits&(1<<i));
+    tosses=[1-team];
+    const r=createRoom({action:'create',mode:'captain',name:'A',key:keys[0],level,format,packs},0);
+    actAs(r,1,'join',{name:'B'});actAs(r,0,'team',{team:0});actAs(r,1,'team',{team:1});actAs(r,0,'start');
+    const own=words(team?r.whiteGroups:r.groups),rival=words(team?r.groups:r.whiteGroups);
+    const n=bits===7?1:bits+1;
+    r.found[team]=own.slice(n);r.found[1-team]=rival.slice(1);
+    const used=r.turn.clue;
+    actAs(r,1-team,'pass');
+    const t=r.turn;
+    assert.equal(t.team,team);assert.equal(t.count,n);assert.notEqual(used,t.clue);
+    assert(!r.board.some(w=>conflicts(w,t.clue,r.language!=='en')));
+    const match=format==='text'?connected:depicts;
+    assert(!match(r.black,t.clue));assert(!match(rival[0],t.clue));
+    if(n===1)assert.equal(t.linked,undefined);
+    for(const word of own.slice(0,n))actAs(r,team,'guess',{word});
+    assert.equal(r.phase,'end');assert.equal(r.winner,team);
+  }
+});
+
+test('Neither color starts three boards in a row, even across a trip to the lobby',()=>{
+  for(const side of [0,1]){
+    tosses=Array(8).fill(side);
+    const r=teams(4);
+    for(let i=0;i<8;i++){
+      if(i===2){
+        actAs(r,0,'lobby');actAs(r,0,'start');
+      }else if(i)actAs(r,0,'restart');
+      const s=i%3===2?1-side:side;
+      assert.equal(r.turn.team,s);
+      for(let p=0;p<4;p++){
+        actAs(r,p,'sync');
+        const v=view(r,p);
+        assert.equal(v.starter,s);assert.equal(v.goals[s],9);assert.equal(v.goals[1-s],8);
+        assert.equal(v.openingRun,undefined);
+      }
+      actAs(r,s,'guess',{word:r.black});
+    }
+  }
+});

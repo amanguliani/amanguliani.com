@@ -1,3 +1,4 @@
+import {hapticEvent} from '../app/haptics.ts';
 // Node 24. Run with node --test tests/rooms.test.mjs
 import {test,mock,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
@@ -999,4 +1000,35 @@ test('Expired and cancelled transfer codes do not replace a player',()=>{
   actAs(r,0,'cancelTransfer');
   assert.throws(()=>actAs(r,1,'redeem',{token}),/expired/);
   assert.equal(view(r).me,0);
+});
+
+test('Haptics follow confirmed plays once and ignore chat, repeated syncs and stale views',async()=>{
+  const {code}=await call(0,'create',{mode:'duo',capacity:4,timer:0,format:'pictures'});
+  for(let i=1;i<4;i++)await call(i,'join',{code});
+  for(let i=0;i<4;i++)await call(i,'team',{code,team:i<2?0:1});
+  tosses.push(0);
+  const start=await call(0,'start',{code}),id=start.turn.id;
+  const clue=await call(0,'clue',{code,id,clue:'oasis',count:2});
+  assert.equal(hapticEvent(start,clue),'clue');
+  assert.equal(hapticEvent(clue,clue),undefined);
+  const chat=await call(0,'chat',{code,channel:'room',message:'test'});
+  assert.equal(hapticEvent(clue,chat),undefined);
+  assert.equal(hapticEvent(chat,clue),undefined);
+  const hit=await call(1,'guess',{code,id,step:0,word:start.targets[0]});
+  assert.equal(hapticEvent(chat,hit),'correct');
+  const pass=await call(1,'pass',{code,id,step:1});
+  assert.equal(hapticEvent(hit,pass),'turn');
+  const next=await call(2,'clue',{code,id:pass.turn.id,clue:'forest',count:1});
+  assert.equal(hapticEvent(pass,next),'clue');
+  const end=await call(3,'guess',{code,id:pass.turn.id,step:0,word:start.black});
+  assert.equal(hapticEvent(next,end),'gameOver');
+  assert.equal(hapticEvent(end,await call(3,'sync',{code})),undefined);
+});
+test('Timeout takes priority over the incoming AI clue',()=>{
+  const r=createRoom({action:'solo',name:'Player',key:keys[0],role:'guess',timer:60},0);
+  const before=view(r);
+  actAs(r,0,'sync',{},r.turn.deadline+1);
+  const after={...view(r),revision:2};
+  assert(after.turn.clue);
+  assert.equal(hapticEvent(before,after),'timeout');
 });

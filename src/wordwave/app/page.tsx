@@ -1,11 +1,12 @@
 import './globals.css';
+import {hapticEvent,vibrate} from './haptics';
 import './welcome.css';
 import './room-tools.css';
 import {
   useState,useRef,useEffect,useCallback, type ReactNode,type FormEvent
 } from 'react';
 import {
-  MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
+  Vibrate, VibrateOff, MonitorSmartphone, Bot, Check, Skull, Image as Picture, Type, CircleHelp, ChevronDown, ChevronLeft, ChevronRight, Crown, DoorOpen, Gamepad2, Link2,
   LoaderCircle, Lightbulb, History, LogIn, LogOut, Maximize, Minimize, Plus, RefreshCw,
   Send, Trophy, UserRound, UsersRound, Volume2, VolumeX, X, Zap, WifiOff
 } from 'lucide-react';
@@ -506,6 +507,16 @@ export default function Home(){
   const language=languageFor(packs);
   function choosePacks(next:Pack[]){setPacks(next);save('wordwave.packs',next.join(','))}
   function chooseFormat(next:CardFormat){setFormat(next);save('wordwave.style',next)}
+  const [haptics,setHaptics]=useState(()=>saved('wordwave.haptics')!=='off');
+  const hapticsEnabled=useRef(haptics);
+  function toggleHaptics(){
+    const enabled=!hapticsEnabled.current;
+    hapticsEnabled.current=enabled;
+    setHaptics(enabled);
+    save('wordwave.haptics',enabled?'on':'off');
+    vibrate(enabled?'clue':'off');
+    setNotice(enabled?'Haptics on':'Haptics off');
+  }
   const [pass,setPass]=useState('');
   const [r,setRoom]=useState<View|null>(null), [modal,setModal]=useState<Modal>(null), [code,setCode]=useState(''),
     [name,setName]=useState(''),[busy,setBusy]=useState(false),[sound,setSound]=useState(true),[full,setFull]=useState(false),
@@ -531,6 +542,10 @@ export default function Home(){
     const prev=current.current;
     if(prev&&prev.code===v.code&&(prev.revision>v.revision||(prev.revision===v.revision&&prev.serverNow>v.serverNow)))return;
     if(prev&&prev.code===v.code){
+      if(hapticsEnabled.current){
+        const event=hapticEvent(prev,v);
+        if(event)vibrate(event);
+      }
       if(v.gameNumber>prev.gameNumber&&v.phase==='round'){
         setModal(m=>m==='history'||m==='clues'?null:m);
         const starter=names(v)[v.starter];
@@ -681,7 +696,7 @@ export default function Home(){
     onClick={()=>{setPass('');open('resume')}}><MonitorSmartphone/>Resume from another device</button>;
   const alert=error?<p className="error" role="alert">{error}</p>:null;
   return <main className={r?'game':'home'} onClickCapture={e=>{
-    if((e.target as HTMLElement).closest('button:not(:disabled):not(.sound):not(.card)'))beep()
+    if((e.target as HTMLElement).closest('button:not(:disabled):not(.sound):not(.haptics):not(.card)'))beep()
   }}>
     <header>
       {!r?<Logo/>:<><button className="utility" onClick={()=>open('leave')}><LogOut size={18}/>Leave</button><Logo mini/></>}
@@ -689,6 +704,10 @@ export default function Home(){
         {r&&<button className="utility switch-device" title="Switch device" aria-label="Switch device"
           onClick={()=>open('transfer')}><MonitorSmartphone/><span>Switch device</span></button>}
         <button className={r?'icon':'help'} onClick={()=>open('help')} title="How to play" aria-label="How to play"><CircleHelp/>{!r&&<span>How to play</span>}</button>
+        {r&&typeof navigator.vibrate==='function'&&<button className="icon haptics" onClick={toggleHaptics}
+          aria-label="Haptics" aria-pressed={haptics} title={haptics?'Disable haptics':'Enable haptics'}>
+          {haptics?<Vibrate/>:<VibrateOff/>}
+        </button>}
         <button className="icon sound" onClick={()=>{audio.current=!sound;setSound(!sound);save('wordwave.sound',sound?'off':'on');beep(true)}} title={sound?'Mute sound':'Enable sound'} aria-label={sound?'Mute sound':'Enable sound'}>{sound?<Volume2/>:<VolumeX/>}</button>
         {canFull&&<button className="icon fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen" onClick={async()=>{
           try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}

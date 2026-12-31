@@ -212,3 +212,12 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
   .switch-device span{display:none}
   .game .switch-device{width:46px;padding:0}
 }
+@media(max-width:410px){
+  .game:has(.haptics) .brand.logo-mini{font-size:0}
+  .game:has(.haptics) .brand.logo-mini svg{width:29px;height:29px}
+}
+@media(min-width:761px) and (max-width:1130px){
+  .game:has(.haptics) .switch-device span{display:none}
+  .game:has(.haptics) .switch-device{width:46px;padding:0}
+  .game:has(.haptics) .brand.logo-mini{left:40%}
+}

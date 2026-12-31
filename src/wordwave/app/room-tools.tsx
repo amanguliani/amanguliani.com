@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type FormEvent} from 'react';
 import {Lightbulb,ChevronDown,Check,Crown,LockKeyhole,MessageCircle,MessagesSquare,Play,Send,Timer,UsersRound} from 'lucide-react';
 import {timers,chatLength,type Channel} from '../game/social';
 import type {View,Action} from '../game/engine';
@@ -64,7 +64,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
   const [sending,setSending]=useState(false),[error,setError]=useState('');
   const [seen,setSeen]=useState({room:0,team:0,captains:0});
   const list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
-  const follow=useRef(true),previous=useRef('');
+  const [following,setFollowing]=useState(true);
   const teamName=r.team===0?'Red':'Blue';
   const channels:Channel[]=r.chat.access?['room',r.chat.access]:['room'];
   const labels={room:'General',team:'Team',captains:'Captains'};
@@ -80,14 +80,27 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     'Team chat opens when your side has at least two guessers.';
   const messages=r.chat[channel],last=messages.at(-1);
   const unread=(key:Channel)=>r.chat[key].filter(m=>!m.mine&&m.seq>seen[key]).length;
-  useEffect(()=>{
-    if(last)setSeen(old=>({...old,[channel]:last.seq}));
-    if(list.current&&(follow.current||last?.mine||previous.current!==channel)){
-      list.current.scrollTop=list.current.scrollHeight;
-      follow.current=true;
-    }
-    previous.current=channel;
-  },[expanded,channel,last?.seq,last?.mine]);
+  function latest(){
+    const el=list.current;
+    if(el)el.scrollTop=el.scrollHeight;
+    setFollowing(true);
+  }
+  useLayoutEffect(()=>{
+    if(!following)return;
+    const el=list.current!;
+    const pin=()=>{el.scrollTop=el.scrollHeight};
+    pin();
+    // Track the mobile keyboard, expanded panel and desktop resizes.
+    const observer=new ResizeObserver(pin);
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[following,expanded,channel]);
+  useLayoutEffect(()=>{
+    if(!following||!last)return;
+    const el=list.current!;
+    el.scrollTop=el.scrollHeight;
+    setSeen(old=>old[channel]===last.seq?old:{...old,[channel]:last.seq});
+  },[following,channel,last?.seq]);
   async function submit(event:FormEvent){
     event.preventDefault();
     const message=drafts[channel].trim();
@@ -95,6 +108,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
     setSending(true);setError('');
     try{
       await post(channel,message);
+      latest();
       setDrafts(old=>old[channel]===drafts[channel]?{...old,[channel]:''}:old);
       input.current?.focus();
     }catch(e){setError(e instanceof Error?e.message:'Message could not be sent.')}
@@ -109,7 +123,7 @@ export function Chat({r,post}:{r:View,post:SendChat}){
           {r.phase==='round'&&<><span className="chat-team">{r.turn?.team===0?'Red':'Blue'} turn</span><TurnClock r={r}/></>}
 
         </div>
-        <button className="chat-toggle" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+        <button className="chat-toggle" aria-expanded={expanded} onClick={()=>{setExpanded(!expanded);setFollowing(true)}}>
           <MessageCircle/> {expanded?'Minimize chat':labels[channel]}
           <span>{!expanded&&last?(last.mine?'You':last.name)+': '+last.text:''}</span>
           {badge(channels.reduce((sum,key)=>sum+(channel===key?0:unread(key)),0))}<ChevronDown/>
@@ -117,25 +131,30 @@ export function Chat({r,post}:{r:View,post:SendChat}){
         <div className="segments chat-tabs" role="group" aria-label="Chat channels">
           {channels.map(key=>
             <button key={key} type="button" aria-pressed={key===channel}
-              onClick={()=>{setChannel(key);setError('')}}>
+              onClick={()=>{setChannel(key);setFollowing(true);setError('')}}>
               {key==='room'?<UsersRound/>:key==='captains'?<Crown/>:<LockKeyhole/>}{labels[key]}{badge(unread(key))}
             </button>)}
         </div>
         <p className="chat-audience">{channel!=='room'&&<LockKeyhole aria-hidden/>}{audience}</p>
-        <div className="messages" ref={list} role="log" aria-live="polite" aria-label={labels[channel]+' messages'}
-          onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<48}}>
-          {!messages.length&&<div className="chat-empty">
-            {channel==='room'?<MessagesSquare/>:channel==='captains'?<Crown/>:<LockKeyhole/>}
-            <b>{channel==='room'?'Say hello':channel==='captains'?'Captains only':'Talk strategy'}</b>
-            <p>{hint}</p>
-          </div>}
-          {messages.map(m=><div key={channel+m.seq} className={'chat-line'+(m.mine?' mine':'')}>
-            <div className="sender">
-              <b className={m.side===0?'red-ink':m.side===1?'blue-ink':''}>{m.captain&&<Crown aria-label="Captain"/>}{m.mine?'You':m.name}</b>
-              <time dateTime={new Date(m.sentAt).toISOString()}>{messageTime(m.sentAt)}</time>
-            </div>
-            <div className="bubble" dir="auto">{m.text}</div>
-          </div>)}
+        <div className="chat-feed">
+          <div className="messages" ref={list} role="log" aria-live="polite" aria-label={labels[channel]+' messages'}
+            onScroll={e=>{const el=e.currentTarget;if(el.clientHeight)setFollowing(el.scrollHeight-el.scrollTop-el.clientHeight<24)}}>
+            {!messages.length&&<div className="chat-empty">
+              {channel==='room'?<MessagesSquare/>:channel==='captains'?<Crown/>:<LockKeyhole/>}
+              <b>{channel==='room'?'Say hello':channel==='captains'?'Captains only':'Talk strategy'}</b>
+              <p>{hint}</p>
+            </div>}
+            {messages.map(m=><div key={channel+m.seq} className={'chat-line'+(m.mine?' mine':'')}>
+              <div className="sender">
+                <b className={m.side===0?'red-ink':m.side===1?'blue-ink':''}>{m.captain&&<Crown aria-label="Captain"/>}{m.mine?'You':m.name}</b>
+                <time dateTime={new Date(m.sentAt).toISOString()}>{messageTime(m.sentAt)}</time>
+              </div>
+              <div className="bubble" dir="auto">{m.text}</div>
+            </div>)}
+          </div>
+          {!following&&<button type="button" className="jump-latest" onClick={latest}>
+            <ChevronDown/>{unread(channel)?'New messages':'Jump to latest'}{badge(unread(channel))}
+          </button>}
         </div>
         {error&&<p className="error" role="alert">{error}</p>}
         <form className="compose" onSubmit={submit}>

@@ -107,7 +107,7 @@ npm run build</code></pre>
 <li><strong>Deal the board.</strong> The server draws the starting color. It gets nine cards, the other side gets eight, and the remaining cards are seven neutral and one black. After two consecutive starts by the same color, the other starts the next board in that room.</li>
 <li><strong>Give a clue.</strong> Each clue is unique within the game. A human captain can choose any count up to the number of cards left on that side. The AI looks for the largest useful connection and checks the risk of pointing to a rival or the black card.</li>
 <li><strong>Guess one card at a time.</strong> A neutral pick ends the turn. A rival’s card scores for that side and ends the turn. After the stated count of correct guesses, the team can make one bonus guess or stop.</li>
-<li><strong>Play again.</strong> The host can start a new game in the same room. It keeps players, sides, settings and General chat. The board and clue history reset. Human captains rotate.</li>
+<li><strong>Play again.</strong> The host can start a new game in the same room. It keeps players, sides and settings. The board, clue history and all chat channels reset. Human captains rotate.</li>
 </ul>
 <h3 id="separate-countdowns">Separate countdowns</h3>
 <p>The host can choose Off, 30, 60, 90, 120 or 180 seconds. New online rooms default to 90 seconds per phase. A human captain gets one full countdown. Sending a valid clue starts a fresh countdown shared by all guessers, including the bonus pick. A correct pick, chat message or reconnect never adds time. Expiry during either phase ends the turn.</p>

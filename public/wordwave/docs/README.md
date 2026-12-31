@@ -53,7 +53,7 @@ For a local check of the built Worker, stop development mode and run `npm start`
 - **Deal the board.** The server draws the starting color. It gets nine cards, the other side gets eight, and the remaining cards are seven neutral and one black. After two consecutive starts by the same color, the other starts the next board in that room.
 - **Give a clue.** Each clue is unique within the game. A human captain can choose any count up to the number of cards left on that side. The AI looks for the largest useful connection and checks the risk of pointing to a rival or the black card.
 - **Guess one card at a time.** A neutral pick ends the turn. A rival’s card scores for that side and ends the turn. After the stated count of correct guesses, the team can make one bonus guess or stop.
-- **Play again.** The host can start a new game in the same room. It keeps players, sides, settings and General chat. The board and clue history reset. Human captains rotate.
+- **Play again.** The host can start a new game in the same room. It keeps players, sides and settings. The board, clue history and all chat channels reset. Human captains rotate.
 
 ### Separate countdowns
 

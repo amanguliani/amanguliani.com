@@ -541,7 +541,7 @@ test('General reaches everyone. Red, Blue and the two human captains have disjoi
   const sync=i=>call(i,'sync',{code});
   const say=async(i,channel,message,status=200,extra={})=>{
     const v=await sync(i);
-    return call(i,'chat',{code,channel,message,team:v.team,chatEpoch:v.chat.epoch,...extra},status);
+    return call(i,'chat',{code,channel,message,team:v.team,gameNumber:v.gameNumber,chatEpoch:v.chat.epoch,...extra},status);
   };
   assert.equal((await call(0,'team',{code,team:0})).chat.access,null);
   await say(0,'captains','no counterpart',403);
@@ -593,7 +593,7 @@ test('General reaches everyone. Red, Blue and the two human captains have disjoi
 
 const chatAs=(r,i,channel,message,overrides={})=>{
   const v=view(r,i);
-  return actAs(r,i,'chat',{channel,message,team:v.team,chatEpoch:v.chat.epoch,...overrides});
+  return actAs(r,i,'chat',{channel,message,team:v.team,gameNumber:v.gameNumber,chatEpoch:v.chat.epoch,...overrides});
 };
 test('Seat reuse and a shuffled captain pair cannot inherit private messages or private drafts',()=>{
   const r=teams(8,'duo');
@@ -631,7 +631,7 @@ test('AI Captain 2 vs 2 provides a private chat to both pairs, in the lobby and 
   const sync=i=>call(i,'sync',{code});
   const say=async(i,message,status=200,extra={})=>{
     const v=await sync(i);
-    return call(i,'chat',{code,channel:'team',message,team:v.team,chatEpoch:v.chat.epoch,...extra},status);
+    return call(i,'chat',{code,channel:'team',message,team:v.team,gameNumber:v.gameNumber,chatEpoch:v.chat.epoch,...extra},status);
   };
   for(let i=0;i<2;i++)assert.equal((await call(i,'team',{code,team:i})).chat.access,null);
   await say(0,'alone',403);
@@ -647,8 +647,8 @@ test('AI Captain 2 vs 2 provides a private chat to both pairs, in the lobby and 
   for(let i=0;i<4;i++){
     const v=await sync(i);
     assert.equal(v.chat.access,'team');
-    assert.deepEqual(v.chat.team.map(m=>m.text),i%2?['blue lobby','blue game']:['red lobby','red game']);
-    assert.equal(v.chat.team.filter(m=>m.mine).length,1);
+    assert.deepEqual(v.chat.team.map(m=>m.text),i%2?['blue game']:['red game']);
+    assert.equal(v.chat.team[0].mine,i===0||i===3);
     assert(!JSON.stringify(v).includes(i%2?'red game':'blue game'));
     assert.deepEqual(v.chat.room,[]);assert.deepEqual(v.chat.captains,[]);
   }
@@ -738,7 +738,7 @@ test('Submitting a clue resets the deadline once. Picks, chat and reconnection n
   for(let i=0;i<4;i++)assert.equal(view(r,i).turn.deadline,121000);
   assert.throws(()=>actAs(r,0,'clue',{clue:'repeat',count:5},32000),/clue-giver/);
   const [one,two]=words(r.groups);
-  actAs(r,1,'guess',{word:one},65000);actAs(r,2,'chat',{channel:'room',message:'Hello'},79000);
+  actAs(r,1,'guess',{word:one},65000);actAs(r,2,'chat',{gameNumber:r.gameNumber,channel:'room',message:'Hello'},79000);
   actAs(r,3,'sync',{},90001);
   assert.equal(view(r,3).turn.deadline,121000);
   const id=r.turn.id;
@@ -771,15 +771,15 @@ test('Timer validation, untimed rooms, solo timing, and pausing while a device c
   assert.equal(s.history.at(-1).reason,'timeout');assert(view(s).turn.computer);
   assert.equal(view(s).turn.deadline,0);assert.equal(solo('guess').timer,0);
 });
-test('Next game keeps settings, teams and General, rotates captains and clears ready checks, picks and clues',async()=>{
+test('Next game keeps settings and teams, rotates captains and clears all chat, ready checks, picks and clues',async()=>{
   const {code}=await call(0,'create',{mode:'duo',capacity:4,timer:30,level:'easy'});
   for(let i=1;i<4;i++)await call(i,'join',{code});
   for(let i=0;i<4;i++)await call(i,'team',{code,team:i%2});
   await call(2,'settings',{code,timer:60},400);
-  const captains=await call(0,'sync',{code});
-  await call(0,'chat',{code,channel:'captains',team:0,chatEpoch:captains.chat.epoch,message:'only this pair'});
-  await call(2,'chat',{code,channel:'room',message:'hello'});
   const s=await call(0,'start',{code}),id=s.turn.id;
+  const captains=await call(0,'sync',{code});
+  await call(0,'chat',{code,gameNumber:s.gameNumber,channel:'captains',team:0,chatEpoch:captains.chat.epoch,message:'only this pair'});
+  await call(2,'chat',{code,gameNumber:s.gameNumber,channel:'room',message:'hello'});
   await call(1,'nextReady',{code,id,readyNext:true},400);
   await call(0,'clue',{code,id,clue:'cosmic',count:2});
   const v=await call(2,'guess',{code,id,step:0,word:s.black});
@@ -801,7 +801,7 @@ test('Next game keeps settings, teams and General, rotates captains and clears r
   assert.equal(next.turn.team,1);assert.deepEqual(next.leads,[2,3]);
   assert.deepEqual(next.score,[0,0]);assert.deepEqual(next.revealed,[]);assert.deepEqual(next.history,[]);
   assert(next.players.every((p,i)=>!p.readyNext&&p.team===i%2));assert.notEqual(next.turn.id,id);
-  assert.deepEqual(next.chat.team,[]);assert.equal(next.chat.room[0].text,'hello');
+  assert.deepEqual(next.chat.team,[]);assert.deepEqual(next.chat.room,[]);
   for(let i=0;i<4;i++){
     const p=await call(i,'sync',{code});
     assert.equal(p.chat.access,i>=2?'captains':null);
@@ -976,7 +976,7 @@ test('Private transfer is single use, preserves the live seat and revokes the ol
   await call(1,'join',{code});
   for(const team of [0,1])await call(team,'team',{team,code});
   const v=await call(0,'start',{code});
-  await call(0,'chat',{code,channel:'room',message:'hello'});
+  await call(0,'chat',{code,gameNumber:v.gameNumber,channel:'room',message:'hello'});
   const {transfer:{token}}=await call(0,'transfer',{code});
   assert.equal(token.length,10);
   assert(!JSON.stringify(await call(1,'sync',{code})).includes(token));
@@ -1017,7 +1017,7 @@ test('Haptics follow confirmed plays once and ignore chat, repeated syncs and st
   const clue=await call(0,'clue',{code,id,clue:'oasis',count:2});
   assert.equal(hapticEvent(start,clue),'clue');
   assert.equal(hapticEvent(clue,clue),undefined);
-  const chat=await call(0,'chat',{code,channel:'room',message:'test'});
+  const chat=await call(0,'chat',{code,gameNumber:start.gameNumber,channel:'room',message:'test'});
   assert.equal(hapticEvent(clue,chat),undefined);
   assert.equal(hapticEvent(chat,clue),undefined);
   const hit=await call(1,'guess',{code,id,step:0,word:start.targets[0]});
@@ -1148,4 +1148,27 @@ test('Passing repeatedly preserves single-use AI clue associations through fallb
   }
   actAs(r,r.turn.team,'guess',{word:r.black});
   assert(view(r).history.every(t=>t.intended.length===(t.linked??t.count)));
+});
+
+test('A fresh board clears every chat, rejects delayed sends and resets private read cutoffs',()=>{
+  const r=teams(6,'duo');
+  for(const [i,channel] of [[0,'room'],[0,'captains'],[1,'team'],[4,'team']])chatAs(r,i,channel,'old game');
+  const old=view(r,1);
+  actAs(r,0,'lobby');
+  actAs(r,0,'leader',{seat:1});
+  chatAs(r,0,'team','lobby only');
+  actAs(r,0,'start');
+  for(let i=0;i<6;i++){
+    const {chat}=view(r,i);
+    for(const channel of ['room','team','captains'])assert.deepEqual(chat[channel],[]);
+  }
+  for(const channel of ['room','team','captains']){
+    assert.throws(()=>chatAs(r,1,channel,'late',{gameNumber:old.gameNumber}),/game changed/);
+  }
+  chatAs(r,2,'team','new team');
+  assert.deepEqual(view(r,0).chat.team.map(m=>m.text),['new team']);
+  chatAs(r,1,'captains','new pair');
+  assert.deepEqual(view(r,3).chat.captains.map(m=>m.text),['new pair']);
+  chatAs(r,0,'room','new game');
+  assert.deepEqual(view(r,5).chat.room.map(m=>m.text),['new game']);
 });

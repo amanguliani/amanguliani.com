@@ -29,7 +29,7 @@ export type Room={
 };
 export type Action={
   recentCards?:string[][],
-  token?:string,
+  token?:string,gameNumber?:number,
   timer?:number,channel?:Channel,chatEpoch?:number,message?:string,readyNext?:boolean,
   action:string,key:string,team?:number,capacity?:number,code?:string,name?:string,seat?:number,id?:string,role?:Role,step?:number,
   language?:Language,packs?:Pack[],format?:CardFormat,mode?:Match,level?:Level,clue?:string,count?:number,word?:string
@@ -175,6 +175,10 @@ function hint(r:Room,team:number){
 function start(r:Room,now:number){
   clearBoard(r);
   r.gameNumber=(r.gameNumber??0)+1;
+  // Reset all audiences together. The new game starts its own sequence
+  // numbers, so old membership cutoffs must not hide its first messages.
+  delete r.chat;
+  for(const player of r.players)delete player.privateSince;
   // One server-side draw per board. Remember the streak across both rematch
   // paths, including a return to the lobby where starter itself is reset.
   const last=r.openingRun;
@@ -327,6 +331,7 @@ function updateGroups(r:Room,before:ReturnType<typeof privateGroups>){
 }
 function post(r:Room,a:Action,seat:number,now:number){
   check(!r.solo&&!local(r),'Chat is available in online rooms.');
+  check(a.gameNumber===(r.gameNumber??0),'The game changed. Refresh the room before sending.',409);
   check(a.channel==='room'||a.channel==='team'||a.channel==='captains','Choose a chat channel.');
   const p=r.players[seat];
   const text=typeof a.message==='string'?a.message.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').trim():'';

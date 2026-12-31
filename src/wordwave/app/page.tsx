@@ -159,7 +159,7 @@ function Help({language}:{language:Language}){
     <p>Mix any of the three word packs. <b>English Duet</b> uses hyphenated words such as “runner-up” and “mother-in-law”. <b>Hindi</b> uses English letters. In <b>Pictures</b>, a clue can refer to any part of a scene. A rocket flying out of a book could suggest space, stories or adventure. Use the arrows to compare pictures before you guess.</p>
     <p><b>Easy</b> deals big groups with familiar connections. <b>Medium</b> mixes more topics. <b>Hard</b> spreads cards across smaller groups and uses double meanings. The AI looks for the biggest safe clue on any board. Human captains can always choose any number up to their remaining cards.</p>
     <p><b>Turn timer</b> gives a human captain the full time to send a clue. The clock resets when the clue arrives. Guessers share that second countdown, including the bonus guess. With AI captains, guessing starts immediately. At zero the turn ends. Passing a shared device pauses the clock.</p>
-    <p>Tap either score to see both teams. <b>General</b> is open to everyone in the room. The two human captains share <b>Captains</b> chat. Two or more guessers on the same side get private <b>Team</b> chat. With an AI captain, both players on a two-person team can chat. Human captains can’t read Team chat.</p>
+    <p>Tap either score to see both teams. All chat channels clear when a new game starts. <b>General</b> is open to everyone in the room. The two human captains share <b>Captains</b> chat. Two or more guessers on the same side get private <b>Team</b> chat. With an AI captain, both players on a two-person team can chat. Human captains can’t read Team chat.</p>
     <p>After the game, guests can mark themselves ready. The host can start the next game at any time with the same teams and settings.</p>
     <p><b>One card left for your rivals?</b> The AI captain goes for the win. If one clue can’t cover every remaining card, “to win” shows your goal and “linked” shows how many match the clue. You can revisit earlier clues. A wrong guess still ends the turn.</p>
     <p><b>Giving clues?</b> Tap your highlighted words or pick a number. Use one word that isn’t on the board. Any of your team’s hidden words can score.</p>
@@ -655,9 +655,16 @@ export default function Home(){
     if(!roomCode||(noGuests&&!computer&&!timed))return;
     const session=channel.current;let alive=true,timer:ReturnType<typeof setTimeout>,pending=false;
     function schedule(){
-      const deadline=current.current?.turn?.deadline;
+      const room=current.current;
+      const deadline=room?.turn?.deadline;
+      // Use the existing room sync for chat. Poll faster during a conversation
+      // without running a second timer or speeding up inactive rooms.
+      const chatting=room&&[room.chat.room,room.chat.team,room.chat.captains].some(lines=>{
+        const last=lines.at(-1);
+        return last&&room.serverNow-last.sentAt<15_000;
+      });
       const delay=deadline?Math.max(180,deadline-Date.now()+70):Infinity;
-      const interval=noGuests&&!computer?delay:Math.min(delay,document.hidden?8000:computer?500:1100);
+      const interval=noGuests&&!computer?delay:Math.min(delay,document.hidden?8000:computer?500:chatting?650:1100);
       timer=setTimeout(poll,Number.isFinite(interval)?interval:1100);
     }
     async function poll(){
@@ -679,7 +686,14 @@ export default function Home(){
     schedule();
     const resume=()=>{if(!document.hidden)void poll()};
     document.addEventListener('visibilitychange',resume);
-    return ()=>{alive=false;clearTimeout(timer);document.removeEventListener('visibilitychange',resume)};
+    window.addEventListener('online',resume);
+    window.addEventListener('focus',resume);
+    return ()=>{
+      alive=false;clearTimeout(timer);
+      document.removeEventListener('visibilitychange',resume);
+      window.removeEventListener('online',resume);
+      window.removeEventListener('focus',resume);
+    };
   },[roomCode,noGuests,computer,turnId,timed,display,exit]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3400);return()=>clearTimeout(timer)},[notice]);
   useEffect(()=>{if(r?.phase){setError('');setModal(m=>m==='transfer'||m==='help'||(m==='history'||m==='clues')&&r.phase!=='lobby'||m==='roster'&&r.phase==='round'?m:null)}},[r?.turn?.id,r?.phase]);
@@ -721,7 +735,7 @@ export default function Home(){
   };
   async function postChat(audience:Channel,message:string){
     const session=channel.current;
-    const next=await request({...session,action:'chat',channel:audience,team:r?.team,chatEpoch:r?.chat.epoch,message});
+    const next=await request({...session,action:'chat',gameNumber:r?.gameNumber,channel:audience,team:r?.team,chatEpoch:r?.chat.epoch,message});
     if(session===channel.current)display(next);
   }
   function startSolo(role:'guess'|'give',deck=packs,difficulty=level,nick=name,style=format,seconds=practiceTimer){
@@ -782,7 +796,7 @@ export default function Home(){
       {!modal&&alert}
       {offline&&<p className="network"><WifiOff size={16}/>Reconnecting…</p>}
       </div>
-      {!r.solo&&!r.local&&<Chat key={[r.code,r.team,r.chat.access,r.chat.epoch].join('-')} r={r} post={postChat}/>}
+      {!r.solo&&!r.local&&<Chat key={[r.code,r.gameNumber,r.team,r.chat.access,r.chat.epoch].join('-')} r={r} post={postChat}/>}
     </div>}
     {notice&&<div className="toast" role="status">{notice}</div>}
     {modal==='roster'&&r&&<Dialog title="Teams" close={close}><TurnClock r={r}/><Roster r={r}/></Dialog>}

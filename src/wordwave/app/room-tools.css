@@ -60,7 +60,10 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
 .chat-tabs svg{width:17px;height:17px}
 .chat-tabs button[aria-pressed=true]{color:var(--accent)}
 .chat-panel .chat-audience{text-align:center;color:var(--accent);font-size:.88rem;margin-top:-3px}
-.messages{flex:1;overflow:auto;overscroll-behavior:contain;padding:10px 2px;min-height:0;border-block:1px solid #e5ecef;scrollbar-width:thin}
+.chat-feed{position:relative;flex:1;min-height:0;display:flex}
+.jump-latest{position:absolute;bottom:6px;left:50%;translate:-50%;border-radius:20px;padding:6px 13px;background:var(--accent);color:white;box-shadow:0 2px 8px #18364038;white-space:nowrap;font-size:.88rem;font-weight:900}
+.jump-latest svg{width:17px;height:17px}
+.messages{flex:1;min-width:0;overflow:auto;overscroll-behavior:contain;padding:10px 2px;min-height:0;border-block:1px solid #e5ecef;scrollbar-width:thin}
 .chat-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:100%;text-align:center}
 .chat-empty>svg{height:46px;width:46px;padding:11px;color:var(--accent);border-radius:50%;background:color-mix(in srgb,var(--accent) 9%,white);margin-bottom:5px}
 .chat-empty b{font-size:1.1rem;color:var(--ink)}
@@ -200,7 +203,7 @@ button.side:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 42%,white
   .chat-toggle{display:flex;min-height:32px;color:var(--accent);font-size:.91rem;font-weight:900}
   .chat-toggle span{flex:1;min-width:0;color:var(--gray);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
   .chat-panel:not(.expanded) .chat-toggle svg:last-child{rotate:180deg}
-  .chat-panel:not(.expanded) :is(.messages,.chat-tabs,.chat-audience){display:none}
+  .chat-panel:not(.expanded) :is(.chat-feed,.chat-tabs,.chat-audience){display:none}
   .chat-panel.expanded{height:min(47dvh,430px)}
   .chat-empty>svg{display:none}
 }

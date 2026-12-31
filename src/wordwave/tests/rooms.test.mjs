@@ -1246,15 +1246,20 @@ test('Cloudflare requires credentials, sends only the shortlist, and rejects arb
   assert.equal(cloudflareCaptain(),undefined);
   const account='a'.repeat(32);
   const board={options:[{clue:'meal',intended:['bread']},{clue:'fruit',intended:['apple']}]};
-  for(const [status,content,expected] of [[200,'1',1],[200,'1. apple',0],[429,'1',0],[503,'1',0]]){
+  for(const [status,content,expected,outcome] of [
+    [200,'1',1,'accepted'],[200,'0',0,'accepted'],[200,'1. apple',0,'invalid'],
+    [429,'1',0,'http-429'],[503,'1',0,'http-503']
+  ]){
+    const reports=[];
     const choose=cloudflareCaptain(account,'private',async(url,init)=>{
       assert(url.includes('/accounts/'+account+'/ai/run/@cf/google/gemma-4-26b-a4b-it'));
       assert.equal(init.headers.Authorization,'Bearer private');
       assert(init.signal instanceof AbortSignal);
       assert.deepEqual(JSON.parse(JSON.parse(init.body).messages[1].content),board);
       return Response.json({success:true,result:{choices:[{message:{content}}]}},{status});
-    });
+    },status=>reports.push(status));
     assert.equal(await choose(board),expected);
+    assert.deepEqual(reports,['pending',outcome]);
   }
 });
 

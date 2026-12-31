@@ -11,9 +11,13 @@ const instructions = [
 ].join(' ')
 
 // Runs only in the server function. No room identifiers, player input or chat.
-export function cloudflareCaptain(account?:string, token?:string, send=fetch): CaptainChoice | undefined {
+type Outcome = 'pending' | 'accepted' | 'invalid' | `http-${number}`
+export function cloudflareCaptain(account?:string, token?:string, send=fetch,
+  report?:(outcome:Outcome)=>void): CaptainChoice | undefined {
+  account=account?.trim()
   if (!account || !/^[a-f0-9]{32}$/i.test(account) || !token?.trim()) return
   return async board => {
+    report?.('pending')
     const response = await send(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
       method:'POST',
       headers:{Authorization:`Bearer ${token.trim()}`, 'Content-Type':'application/json'},
@@ -24,6 +28,7 @@ export function cloudflareCaptain(account?:string, token?:string, send=fetch): C
       }),
     })
     if (!response.ok) {
+      report?.(`http-${response.status}`)
       console.warn('Wordwave Workers AI fallback', response.status)
       return 0
     }
@@ -33,9 +38,11 @@ export function cloudflareCaptain(account?:string, token?:string, send=fetch): C
     const answer = data?.result?.choices?.[0]?.message?.content ?? data?.result?.response
     if (data?.success !== true || typeof answer !== 'string' ||
         !/^[0-9]$/.test(answer.trim()) || Number(answer)>=board.options.length) {
+      report?.('invalid')
       console.warn('Wordwave Workers AI fallback, invalid choice')
       return 0
     }
+    report?.('accepted')
     console.info('Wordwave Workers AI choice accepted')
     return Number(answer)
   }

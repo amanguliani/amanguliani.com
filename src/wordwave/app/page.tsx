@@ -2,6 +2,8 @@ import './globals.css';
 import {hapticEvent,incomingChat,vibrate} from './haptics';
 import './welcome.css';
 import './room-tools.css';
+import './dark.css';
+import {clueWord} from '../game/clues';
 import {
   useState,useRef,useEffect,useCallback, type ReactNode,type FormEvent
 } from 'react';
@@ -257,8 +259,12 @@ function Lobby({r,send,busy,copy,remove}:{copy:()=>void,remove:(n:number)=>void}
   </section>
 }
 const reasonText={timeout:'Time’s up',miss:'Neutral card',bonus:'Bonus hit',pass:'Turn ended',win:'All words found',black:'Black card · Game over',opponent:'Point to the other team'};
-function clueLabel(entry:{clue:string,count:number}){
-  return pretty(entry.clue)+' · '+entry.count;
+function clueText(r:View,entry:{team:number,clue:string}){
+  const ai=r.mode==='captain'||(r.mode==='bot'&&(entry.team===1||r.leads[entry.team]===-1));
+  return ai?pretty(entry.clue):entry.clue;
+}
+function clueLabel(r:View,entry:{team:number,clue:string,count:number}){
+  return clueText(r,entry)+' · '+entry.count;
 }
 function Recap({r,index}:{r:View,index:number}){
   const live=index===r.history.length;
@@ -268,7 +274,7 @@ function Recap({r,index}:{r:View,index:number}){
     <div className={'log-title '+(entry.team?'blue-ink':'red-ink')}>
       <b>{index+1} · {teams[entry.team]}</b><b>{live?'Now':('+'+points)}</b>
     </div>
-    {entry.clue?<div className="log-clue">{clueLabel(entry)}</div>:null}
+    {entry.clue?<div className="log-clue">{clueLabel(r,entry)}</div>:null}
     {!!entry.guesses.length&&<div className="log-words">{entry.guesses.map(g=>
       <span key={g.word} className={g.hit?'aqua':g.side==='black'?'black-pick':'rose'}>
         <b className="picker-log">{pickedBy(r,g.seat,entry.team)}</b>
@@ -333,7 +339,7 @@ function GameLog({r,initial,close}:{r:View,initial:'clues'|'history',close:()=>v
             <span>{teams[c.team]} · {c.giver}</span>
             {c.live?<strong>Now</strong>:<small>Turn {c.number}</small>}
           </div>
-          <div className="clue-text"><b>{pretty(c.clue)}</b><span aria-label={c.count+(c.count===1?' card':' cards')}>{c.count}</span></div>
+          <div className="clue-text"><b>{clueText(r,c)}</b><span aria-label={c.count+(c.count===1?' card':' cards')}>{c.count}</span></div>
           {r.phase==='end'&&<ClueReview entry={r.history[c.number-1]} picturesMode={r.format==='pictures'}/>}
         </li>)}
       </ol>:<p className="empty-log">The first clue will appear here as soon as it’s given.</p>}
@@ -352,9 +358,9 @@ function ClueForm({r,send,busy,count,setCount,queueCards}:RoomProps & {queueCard
   const queue=!!queueCards;
   const label=queue?r.queued?'Update':'Queue':'Give clue';
   const [typed,setTyped]=useState(r.queued?.clue??'');
-  const word=typed.trim().toLowerCase();
-  const repeated=!!word&&(r.history.some(h=>h.clue===word)||(queue&&r.turn?.clue===word));
-  const unchanged=r.queued&&word===r.queued.clue&&count===r.queued.count&&
+  const word=clueWord(typed);
+  const repeated=!!word&&(r.history.some(h=>clueWord(h.clue)===word)||(queue&&clueWord(r.turn?.clue??'')===word));
+  const unchanged=r.queued&&typed.trim()===r.queued.clue&&count===r.queued.count&&
     (r.queued.cards??[]).join(' ')===(queueCards??[]).join(' ');
   return <>
     <form className="give" aria-label={queue?'Queue a clue':'Give a clue'} onSubmit={e=>{
@@ -381,7 +387,7 @@ function TurnSummary({r,entry}:{r:View,entry:View['history'][number]}){
   if(last&&entry.reason==='black')return <>{pickedBy(r,last.seat,entry.team)} picked the black card · {pretty(last.word)}</>;
   if(last&&typeof last.side==='number'&&!last.hit)return <>{pretty(last.word)} · {teams[last.side]} +1</>;
   if(last&&entry.reason==='miss')return <>{pretty(last.word)} · Neutral</>;
-  return <>{teams[entry.team]} · {clueLabel(entry)} · +{entry.points}</>;
+  return <>{teams[entry.team]} · {clueLabel(r,entry)} · +{entry.points}</>;
 }
 function WinBurst(){
   const colors=['#55f4d5','#ffd166','#ff91b5','#b4a8ff'];
@@ -441,7 +447,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
     <h1>Pass to {active}{captain?'':giver?'’s captain':'’s guesser'}</h1>
     <p>{!r.history.length&&active+' starts · '}Red {r.score[0]}/{r.goals[0]} · Blue {r.score[1]}/{r.goals[1]}</p>
     {giver?<p className="note">Only the captain should see the hidden cards.</p>:
-      <p className="public-clue">{clueLabel(t)}</p>}
+      <p className="public-clue">{clueLabel(r,t)}</p>}
     <button className="button primary" disabled={busy} onClick={()=>send({action:'ready'})}>{giver?'Show '+active+'’s '+(visual?'pictures':'words'):'Guess for '+active}</button>
     <button className="textbtn" onClick={history}><History size={17}/>Turn history</button>
     <button className="textbtn" onClick={openLobby}>Back to lobby</button>
@@ -475,7 +481,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         {!r.viewer&&<NextGame r={r} busy={busy} send={send} review={clues}/>}</>:
         ask?<><ClueForm r={r} send={send} busy={busy} count={count} setCount={manualCount}/>
           <p aria-live="polite">{advice}</p></>:
-        <><h1>{t.clue?<><span>{pretty(t.clue)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
+        <><h1>{t.clue?<><span>{clueText(r,t)}</span><b className="count-pill">{t.count}</b></>:activeName?activeName+' is thinking…':'Waiting for '+active}</h1>
           <p className={bonus||extra?'bonus':''}>{(bonus||!!extra)&&<Zap size={15} fill="currentColor"/>}{advice}</p></>}
     </div>
     {canQueue&&<div className={'clue-queue giving-clue '+(r.team?'blue-team':'red-team')}>
@@ -486,7 +492,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
       <ClueForm r={r} send={send} busy={busy} count={count} setCount={manualCount} queueCards={marked}/>
       <p>{r.queued?'Your saved clue stays queued until you update it.':'Only you can see this until your turn starts.'}</p></>:
       r.queued?<div className="queue-row">
-        <b role="status"><Check/>Queued · {clueLabel(r.queued)}</b>
+        <b role="status"><Check/>Queued · {clueLabel(r,r.queued)}</b>
         <button disabled={busy} onClick={startQueue}>Edit</button>
         <button disabled={busy} onClick={()=>send({action:'cancelClue'})}>Cancel</button>
       </div>:<button className="smallbtn" onClick={startQueue}><Lightbulb/>Queue next clue</button>}
@@ -511,7 +517,7 @@ function MatchBoard({r,send,busy,history,clues,openLobby,roster}:{roster:()=>voi
         </button>
       })}
     </div>
-    {visual&&focus&&zoom&&<Dialog title={t.clue&&!end?clueLabel(t):'Picture '+(zoom.index+1)} close={()=>setZoom(null)} move={browse}>
+    {visual&&focus&&zoom&&<Dialog title={t.clue&&!end?clueLabel(r,t):'Picture '+(zoom.index+1)} close={()=>setZoom(null)} move={browse}>
       <div className="scene-view">
         <img className="large-scene" key={focus} src={pictures[focus]} alt={sceneAlt(focus)}/>
         <div className="scene-nav">
@@ -644,7 +650,7 @@ export default function Home(){
     if(prev&&prev.code===v.code&&(prev.revision>v.revision||(prev.revision===v.revision&&prev.serverNow>v.serverNow)))return;
     if(prev&&prev.code===v.code){
       if(prev.queued&&!v.queued&&v.phase==='round'&&v.gameNumber===prev.gameNumber){
-        if(v.turn?.clue===prev.queued.clue&&v.turn.team!==v.team)setNotice('The other captain used your word. Queue a new clue.');
+        if(v.turn&&clueWord(v.turn.clue)===clueWord(prev.queued.clue)&&v.turn.team!==v.team)setNotice('The other captain used your word. Queue a new clue.');
         else if(v.turn?.team===v.team&&!v.turn.clue)setNotice('Your selected cards were revealed. Give a new clue.');
       }
       const chat=!document.hidden&&incomingChat(prev,v);

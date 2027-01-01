@@ -1,3 +1,4 @@
+import {clueWord} from './clues.ts';
 import {shuffle} from './deck.ts';
 import {isSelection,languageFor,defaultPacks,type CardFormat,type Pack} from './packs.ts';
 import {minPlayers,ROOM_LIMIT,sizeFloor,startIssue,teamLimit} from './players.ts';
@@ -144,7 +145,7 @@ const teamBot=(r:Room,team:number)=>r.mode==='bot'&&team===1;
 const groupsFor=(r:Room,team:number)=>team===1&&r.whiteGroups?.length?r.whiteGroups:r.groups;
 const targets=(r:Room,team:number)=>groupsFor(r,team).flatMap(g=>g.words);
 const goal=(r:Room,team:number)=>targets(r,team).length;
-const clueKey=(r:Room,s:string)=>r.language==='en'?s:canonicalHindi(s);
+const clueKey=(r:Room,s:string)=>r.language==='en'?clueWord(s):canonicalHindi(clueWord(s));
 const hasClue=(r:Room,s:string)=>r.history.some(h=>clueKey(r,h.clue)===clueKey(r,s));
 // Existing boards from the previous release have no black card. Finish those
 // on their original tracks without exposing previously private moves.
@@ -213,7 +214,7 @@ function hint(r:Room,team:number){
   if(r.black&&remaining.length>1&&best?.count!==remaining.length&&
     (chase||rivals.size<=3||remaining.length<=3||best?.count===1)){
     const closing=closingHint({targets:remaining,others:other,black:r.black,rivals,visual,
-      language:r.language,legal,preferred:best,previous:r.history.filter(h=>h.team===team&&h.clue).map(h=>h.clue)});
+      language:r.language,legal,preferred:best,previous:r.history.filter(h=>h.team===team&&h.clue).map(h=>clueWord(h.clue))});
     if(closing&&(!chase||closing.count>=(best?.count??0)))best=closing;
   }
   if(!best){
@@ -336,7 +337,8 @@ function start(r:Room,now:number){
 }
 function rememberClue(r:Room,clue:string){
   const clues=r.recent?.at(-1)?.clues;
-  if(clues&&clues.length<40&&!clues.includes(clue))clues.push(clue);
+  const word=clueWord(clue);
+  if(clues&&clues.length<40&&!clues.includes(word))clues.push(word);
 }
 function begin(r:Room,team:number,now:number){
   // A queue belongs only to the turn immediately before this one.
@@ -369,7 +371,7 @@ function planGuesses(r:Room,t:Turn,now:number){
   const open=r.board.filter(w=>!played(r,t.team,w));
   const opponent=teamBot(r,t.team);
   const strength=opponent?r.level:'sharp';
-  const ranked=rankCards(t.clue,open,strength,Math.random,r.format==='pictures');
+  const ranked=rankCards(clueWord(t.clue),open,strength,Math.random,r.format==='pictures');
   t.plan=ranked.slice(0,t.linked??t.count);
   // Revisit unfinished public clues for optional picks.
   // The guesser never receives the captain's list of targets.
@@ -381,7 +383,7 @@ function planGuesses(r:Room,t:Turn,now:number){
     if(missing<=0)continue;
     const extras=ranked.filter(w=>!t.plan.includes(w));
     if(!extras.length)break;
-    const picks=rankCards(prior.clue,extras,strength,Math.random,r.format==='pictures');
+    const picks=rankCards(clueWord(prior.clue),extras,strength,Math.random,r.format==='pictures');
     t.plan.push(...picks.slice(0,Math.min(missing,limit-t.plan.length)));
   }
   delete t.deadline;
@@ -575,10 +577,12 @@ export function act(r:Room,a:Action,now=Date.now()){
   return changed||upgrade||needsToken;
 }
 function validateClue(r:Room,a:Action,team:number){
-  const clue=typeof a.clue==='string'?a.clue.trim().toLowerCase():'';
-  check(/^[a-z]{2,24}$/.test(clue),'Give one word using 2–24 English letters.');
+  const clue=typeof a.clue==='string'?a.clue.trim():'';
+  const word=clueWord(clue);
+  check(clue.length<=24&&word.length>=2&&/^[a-zA-Z]+(?:[-‑.'’][a-zA-Z]+)*\.?$/.test(clue),
+    'Give one word of up to 24 characters with at least two English letters.');
   // Picture labels are hidden until a guess. A clue can describe any visible detail.
-  check(r.format==='pictures'||!r.board.some(w=>conflicts(w,clue,r.language!=='en')),'Choose a clue that isn’t on the board.');
+  check(r.format==='pictures'||!r.board.some(w=>conflicts(w,word,r.language!=='en')||conflicts(w,clue.toLowerCase(),r.language!=='en')),'Choose a clue that isn’t on the board.');
   check(!hasClue(r,clue),'That clue has already been used. Try a different word.');
   const remaining=goal(r,team)-r.found[team].length;
   check(typeof a.count==='number'&&Number.isInteger(a.count)&&a.count>0&&a.count<=remaining,'Pick a number from 1 to '+remaining+'.');

@@ -1,0 +1,90 @@
+@media (prefers-color-scheme: dark) {
+  :root,.home {
+    color-scheme:dark;
+    --paper:#0c151e;
+    --panel:#16232e;
+    --control:#223442;
+    --card-hover:#304757;
+    --edge:#3b5060;
+    --ink:#edf5fa;
+    --fg:var(--ink);
+    --gray:#afc2cf;
+    --mint:#68ddc1;
+    --green:var(--mint);
+    --red:#ff8999;
+    --blue:#88b8ff;
+    --gold:#ffd082;
+    --pink:var(--red);
+  }
+  html,body,.game,.home {background:var(--paper);color:var(--ink)}
+  dialog::backdrop {background:#02070bc9}
+  dialog,.home dialog,.game .utility,.start-room button,.home .icon,.home .help,.solo-start,.tagline,
+  .icon,.smallbtn,.block,.chat-panel,.pick-mode button,.pack-options button,
+  .select-wrap select,.home input,input,.give input,.give select,.home dialog .close,
+  .choosing>.member,.review-card,.reaction-picker,.reaction-counts button {
+    background:var(--panel);color:var(--ink);border-color:var(--edge)
+  }
+  .home dialog .button:hover:not(:disabled),.start-room .start:hover {background:#88ecd4}
+  .smallbtn:hover,.pick-mode button:disabled {background:var(--control)}
+  .give input::placeholder,input::placeholder {color:var(--gray)}
+  .brand svg,.landing h1 em,.invite strong,.textbtn,.game .aqua,.dialog-inside>.textbtn,
+  .home dialog p b,.home .example span,.example span {color:var(--mint)}
+  .home .tools button:hover,.solo-start:hover,.practice-menu button:hover,
+  .segments button:hover:not(:disabled),.home .segments button:hover,
+  .member .tiny:hover,.captain-toggle:hover:enabled,.turn-clock,.bubble,
+  .reaction-picker button:hover,.reaction-picker button[aria-pressed=true],
+  .round-log,.picture-sample,.choosing,.compose button:disabled {
+    background:var(--control);color:var(--ink)
+  }
+  .home .segments,.segments,.log-tabs {background:var(--paper);border-color:var(--edge)}
+  .home .segments button,.segments button,.log-tabs button {color:var(--gray)}
+  .home .segments button[aria-pressed=true],.segments button[aria-pressed=true],
+  .log-tabs button[aria-selected=true],.pick-mode button[aria-pressed=true],
+  .pack-options button[aria-pressed=true],.captain-toggle[aria-pressed=true],
+  .game .switch-device,.randomize-teams,.randomize-teams:enabled:hover,.watching,
+  .board-log button:hover,.board-log button:focus-visible,.invite,.toast {
+    color:var(--mint);background:#153838;border-color:#398577
+  }
+  .home dialog .button,.game .button,.start-room .start,
+  .next-game .button.primary,.next-game .smallbtn[aria-pressed=true] {
+    background:var(--mint);color:var(--paper);border-color:transparent;box-shadow:none
+  }
+  .game .button.pink {background:var(--red)}
+  .practice-menu small,.pick-mode em,.pick-mode small,.home dialog p,.home .guide p,
+  dialog p,.option-set>.label>span,.note,.label>span,.eyebrow,.team-seats p,
+  .race .stage p,.guess-actions span,.board-log button,.key-guide,.sender time,
+  .roster-row span,.roster-row small,.add-reaction,.clue-speaker small,
+  .review-heading span,.review-card span,.review-card small,.clue-review p {color:var(--gray)}
+  .home .error,.error,.network,.gamebody:has(.race)>.error,.turn-clock.urgent {
+    background:#42212d;color:var(--red);border-color:#843d50
+  }
+  .game .host-vacancy,.host-vacancy .smallbtn {background:#362e22;color:var(--gold);border-color:#856233}
+  .race .stage .bonus,.game .gold,.roster-row .leader,.roster-row svg {color:var(--gold)}
+  .key-guide span:last-child,.race .stage .fatal,.repeat-warning,.game .rose {color:var(--red)}
+
+  /* Team and chat accents need dark foregrounds on filled controls. */
+  .captain-chat {--accent:var(--gold)}
+  .lineup,.race .side,.clue-list li,.race .giving-clue .give,.clue-queue .smallbtn,
+  .queue-row,.reaction-counts button[aria-pressed=true],.chat-empty>svg,
+  .add-reaction:hover,.add-reaction[aria-expanded=true] {
+    background:color-mix(in srgb,var(--accent) 10%,var(--panel));
+    border-color:color-mix(in srgb,var(--accent) 45%,var(--panel))
+  }
+  .lineup.joined {border-color:var(--accent)}
+  .race .side.playing,.race .count-pill,.clue-text span,.join-team,.giving-clue .give .button,
+  .game .pass-device .button,.mine .bubble,.jump-latest,.compose button:enabled {
+    background:var(--accent);color:var(--paper)
+  }
+  .joined .join-team {background:var(--panel);color:var(--accent)}
+  .race .card {background:var(--control);color:var(--ink);border-color:var(--edge);box-shadow:0 3px #050b10}
+  .race .card.target,.race .card.rival-key {
+    background:color-mix(in srgb,var(--team-color) 17%,var(--panel));
+    color:var(--team-color);border-color:var(--team-color)
+  }
+  .race .card.target.marked {background:color-mix(in srgb,var(--team-color) 30%,var(--panel))}
+  .race .card.found,.race .card.marked small {background:var(--team-color);color:var(--paper)}
+  .illustrated .card.target .team-dot,
+  .race.illustrated .card:is(.found,.marked)>:is(svg,small) {color:var(--paper)}
+  .race .card.missed {background:#475664;color:#e4edf3}
+  .race .card.fatal-card {background:#030608;color:white;border-color:#a1adb9}
+}

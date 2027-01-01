@@ -173,7 +173,7 @@
 .key-guide,.key-guide span,.race .fatal,.public-clue{display:flex;align-items:center;justify-content:center;gap:6px}
 .key-guide{margin-top:16px;gap:14px;color:#4d6370;flex-wrap:wrap;font-size:.88rem}
 .key-guide span:last-child,.race .stage .fatal,.repeat-warning{color:#b91f3d}
-.public-clue{font-size:1.7rem;font-weight:950;text-transform:capitalize}
+.public-clue{font-size:1.7rem;font-weight:950;overflow-wrap:anywhere}
 .black-pick{background:black;color:white}
 .repeat-warning{font-size:.95rem}
 @media(max-width:480px){.key-guide{gap:4px 10px}.guess-actions span{font-size:.9rem}.race .card.found .single-word,.race .card.fatal-card .single-word{transform:translateY(3px)}}

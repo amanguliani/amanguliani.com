@@ -212,10 +212,10 @@ test('Human captains · private keys, public clues and picks, case-insensitive r
   for(const count of [0,-1,10,1.1,null,'3'])await call(0,'clue',{code,id,count,clue:'solstice'},400);
   for(const clue of [red.board[0],hindiKeyword(red.targets[0]),'a b','12','हिंदी'])await call(0,'clue',{code,id,count:2,clue},400);
   await call(0,'clue',{code,id,count:4,clue:'Solstice'});
-  for(const i of [0,1,2,3])assert.equal((await call(i,'sync',{code})).turn.clue,'solstice');
+  for(const i of [0,1,2,3])assert.equal((await call(i,'sync',{code})).turn.clue,'Solstice');
   for(let step=0;step<5;step++)await call(1,'guess',{code,id,word:red.targets[step],step});
   let v=await call(2,'sync',{code});
-  assert.equal(v.history[0].clue,'solstice');assert.equal(v.history[0].guesses.length,5);hidden(v);
+  assert.equal(v.history[0].clue,'Solstice');assert.equal(v.history[0].guesses.length,5);hidden(v);
   const next=v.turn.id;
   assert.match((await call(3,'clue',{code,id:next,clue:' SOLSTICE ',count:2},400)).error,/already/);
   await call(3,'clue',{code,id:next,clue:'siesta',count:9},400);
@@ -1706,4 +1706,20 @@ test('Randomizing does not expose old team chat or reset general chat',()=>{
     if(v.team!==i%2)assert.deepEqual(v.chat.team,[]);
     assert(!v.chat.team.some(line=>line.text===(v.team?'red only':'blue only')));
   }
+});
+
+test('captain formatting survives queue, turn and history while comparisons ignore punctuation and case',()=>{
+  const r=teams(4,'duo');
+  const card=r.board.find(w=>/^[a-z]{2,12}$/.test(w));
+  assert.throws(()=>actAs(r,0,'clue',{clue:card.toUpperCase().split('').join('.'),count:1}),/board/);
+  actAs(r,2,'queueClue',{clue:'iPhone',count:2});
+  assert.equal(view(r,2).queued.clue,'iPhone');
+  actAs(r,0,'clue',{clue:' U.S.A. ',count:1});
+  assert.equal(view(r,1).turn.clue,'U.S.A.');
+  actAs(r,1,'pass');
+  assert.equal(view(r,3).history[0].clue,'U.S.A.');
+  assert.equal(view(r,3).turn.clue,'iPhone');
+  assert.throws(()=>actAs(r,0,'queueClue',{clue:'usa',count:2}),/already/);
+  actAs(r,0,'queueClue',{clue:'O’Neill-Smith',count:1});
+  assert.equal(view(r,0).queued.clue,'O’Neill-Smith');
 });
